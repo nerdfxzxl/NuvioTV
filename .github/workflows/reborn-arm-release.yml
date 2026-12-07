@@ -35,42 +35,10 @@ jobs:
           TV_LOGIN_WEB_BASE_URL: ${{ secrets.TV_LOGIN_WEB_BASE_URL }}
           DEVICE_LOGIN_WEB_BASE_URL: ${{ secrets.DEVICE_LOGIN_WEB_BASE_URL }}
         run: python3 tools/reborn/configure-client.py
-      - name: Configure independent signing
+      - name: Configure permanent independent signing
         env:
-          KEYSTORE_BASE64: ${{ secrets.REBORN_KEYSTORE_BASE64 }}
-          KEY_ALIAS: ${{ secrets.REBORN_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.REBORN_KEY_PASSWORD }}
-          STORE_PASSWORD: ${{ secrets.REBORN_STORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          umask 077
-          keystore="$RUNNER_TEMP/reborn.jks"
-          if [[ -n "$KEYSTORE_BASE64" ]]; then
-            for name in KEY_ALIAS KEY_PASSWORD STORE_PASSWORD; do
-              [[ -n "${!name}" ]] || { echo "::error::Missing matching Reborn signing secret: $name"; exit 1; }
-            done
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
-            echo "Independent owner-managed signing key configured."
-          else
-            if [[ -n "$KEY_ALIAS$KEY_PASSWORD$STORE_PASSWORD" ]]; then
-              echo "::error::Incomplete Reborn signing secret configuration."
-              exit 1
-            fi
-            KEY_ALIAS=reborn-test
-            KEY_PASSWORD=android
-            STORE_PASSWORD=android
-            keytool -genkeypair -keystore "$keystore" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" -keypass "$KEY_PASSWORD" -dname "CN=Reborn Temporary Test" -keyalg RSA -keysize 2048 -validity 10000
-            echo "::warning::Temporary test signing. A future build may require uninstalling this test APK. Configure owner-managed Reborn signing secrets before regular development."
-          fi
-          for value in "$KEY_ALIAS" "$KEY_PASSWORD" "$STORE_PASSWORD"; do
-            [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || exit 1
-          done
-          {
-            echo "NUVIO_RELEASE_STORE_FILE=$keystore"
-            echo "NUVIO_RELEASE_KEY_ALIAS=$KEY_ALIAS"
-            echo "NUVIO_RELEASE_KEY_PASSWORD=$KEY_PASSWORD"
-            echo "NUVIO_RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
-          } >> "$GITHUB_ENV"
+          REBORN_SIGNING_BUNDLE_BASE64: ${{ secrets.REBORN_SIGNING_BUNDLE_BASE64 }}
+        run: python3 tools/reborn/configure-signing.py
       - name: Verify official Usenet sidecars
         run: |
           python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'

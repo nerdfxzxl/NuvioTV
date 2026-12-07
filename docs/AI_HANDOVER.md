@@ -10,10 +10,12 @@ The QR code is obtained from backend login-session RPCs. The baseline workflow a
 
 ## Signing
 
-For repeatable installation updates, configure independent REBORN_KEYSTORE_BASE64, REBORN_KEY_ALIAS, REBORN_KEY_PASSWORD, REBORN_STORE_PASSWORD Actions secrets. Without these, CI generates a disposable test key and warns that future builds may require uninstall/reinstall. No keys are committed or published. The package is separate from the official app and the original debug baseline.
+Use the owner-provided REBORN_SIGNING_BUNDLE_BASE64 Actions secret (base64 JSON with keystore_base64, key_alias, key_password, store_password). CI masks decoded credentials, verifies the keystore/alias and fails if configuration is missing instead of generating a disposable key. No private key or secret value is committed, logged or published. Reborn has its own package and signing identity.
 
 ## Validation
 
 Run Reborn ARM release validation. The branch push triggers the initial workflow. Verify both ABI artifacts and choose the device-supported ABI. On TV, compare QR login, playback, throughput, buffering, HDR/DV and ARC with the original P0. Do not merge or begin P1 until the release-grade baseline is accepted. Preserve original NuvioTV architecture; compare Legacy and NuvioTV source before changing each feature. Aim for stable 60 FPS and exact intended navigation/behavior. Optional real Liquid Glass is the final phase, with no shader work when disabled.
 
 Status: source setup only; build and hardware acceptance pending.
+
+Owner confirmed the signing bundle secret is saved and temporary client-migration PAT revoked. The migration workflow verified all three destination login secret names. First build failed on Maven Central HTTP 429 before compilation; retry uses permanent signing. QR login and APK physical acceptance remain pending.
