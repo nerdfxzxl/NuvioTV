@@ -1,6 +1,9 @@
 package com.nuvio.tv.nativefixture;
 
 import android.os.Bundle;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import java.nio.charset.StandardCharsets;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -19,20 +22,58 @@ public final class FixtureActivity extends SDLActivity {
     }
     @Override public void onCreate(Bundle state) {
         root = new File(getFilesDir(), "native-fixture-resources");
-        data = new File(getFilesDir(), "native-fixture-data");
+        data = new File(getFilesDir(), "native-fixture-data-v2");
         try {
             copyTree("fixture", root);
             if (!data.isDirectory() && !data.mkdirs()) throw new IOException("data directory");
             File settings = new File(data, "ajustes.txt");
             if (!settings.exists()) try (FileOutputStream out = new FileOutputStream(settings)) {
-                out.write(("idioma 1\nhomeLayoutLocal 2\nheroSectionEnabled 1\ntrailerHero 1\n" +
+                out.write(("idioma 1\nidiomaAutoLocal 0\nhomeLayoutLocal 2\nheroSectionEnabled 0\ntrailerHero 1\n" +
                     "focusedPosterBackdropExpandEnabled 0\nfocusedPosterBackdropExpandDelaySeconds 0\n" +
-                    "fundoDinamicaLocal 0\nvidroLocal 1\n").getBytes("UTF-8"));
+                    "fundoDinamicaLocal 4\nvidroLocal 1\nsocialLocal 1\nrelogio12hLocal 1\n").getBytes("UTF-8"));
             }
         } catch (IOException e) { throw new IllegalStateException("Cannot stage local fixture", e); }
         super.onCreate(state);
         immersive();
     }
+    /** Required by Legacy jpegrapido.c. Same bounds and subsampling policy
+     * as the pinned original NuvioActivity.decodeArtwork, without player or account services. */
+    public Bitmap decodeArtwork(byte[] bytes, int width, int[] original) {
+        if (bytes == null || original == null || original.length < 2 || width <= 0) return null;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+        original[0] = options.outWidth;
+        original[1] = options.outHeight;
+        int sample = 1;
+        while (options.outWidth / ((long)sample * 2) >= width) sample *= 2;
+        long pixels = ((options.outWidth + (long)sample - 1) / sample) *
+            ((options.outHeight + (long)sample - 1) / sample);
+        if (pixels > 2L * 1024 * 1024) return null;
+        options.inSampleSize = sample;
+        options.inJustDecodeBounds = false;
+        options.inScaled = false;
+        options.inPremultiplied = false;
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        try {
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        } catch (OutOfMemoryError error) { return null; }
+    }
+
+    // Legacy's optional metadata enrichment may invoke HTTP despite the fixture
+    // having no network permission. Return its documented offline error envelope.
+    public byte[] httpPedir(String method, String url, String headers, byte[] body, int timeout) {
+        byte[] message = "Offline renderer fixture".getBytes(StandardCharsets.UTF_8);
+        byte[] result = new byte[8 + message.length];
+        System.arraycopy(message, 0, result, 8, message.length);
+        return result;
+    }
+
+    public void interfaceModo(boolean mobile) {
+        runOnUiThread(this::immersive);
+    }
+
     private void copyTree(String asset, File dest) throws IOException {
         String[] children = getAssets().list(asset);
         if (children != null && children.length > 0) {

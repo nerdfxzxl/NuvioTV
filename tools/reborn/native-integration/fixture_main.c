@@ -30,6 +30,18 @@
 static CatItem items[ROWS * ITEMS];
 static CatFileira rows[ROWS];
 static int running = 1;
+static char diagnostic_path[600];
+static unsigned long frame_number;
+
+static void checkpoint(const char *stage) {
+    if (!diagnostic_path[0]) return;
+    FILE *f = fopen(diagnostic_path, "w");
+    if (f) { fprintf(f, "frame=%lu stage=%s\n", frame_number, stage); fclose(f); }
+    LOG("frame=%lu stage=%s", frame_number, stage);
+}
+static void early_stage(const char *stage) {
+    if (frame_number <= 4 || frame_number % 120 == 0) checkpoint(stage);
+}
 
 static void seed_catalog(const char *art) {
     static const char *keys[] = {"continue_watching", "popular_movie", "popular_series", "top10_movie"};
@@ -114,6 +126,9 @@ int reborn_fixture_main(int argc, char **argv) {
     char art[512], cache[512];
     if (snprintf(art, sizeof art, "%s/art", resources) >= (int)sizeof art ||
         snprintf(cache, sizeof cache, "%s/cache", data) >= (int)sizeof cache) return 1;
+    snprintf(diagnostic_path, sizeof diagnostic_path, "%s/last-stage.txt", data);
+    frame_number = 0;
+    checkpoint("native-entry");
     setenv("NUVIO_DADOS", data, 1);
     setenv("NUVIO_CACHE", cache, 1);
     setenv("NUVIO_CACHE_ROOT", cache, 1);
@@ -121,6 +136,7 @@ int reborn_fixture_main(int argc, char **argv) {
     dados_iniciar(art);
     if (strcmp(dados_dir(), data) != 0) { LOG("Unexpected data directory"); return 1; }
     ajustes_dir(data);
+    checkpoint("settings-loaded");
     ajustes_trailer_hero_vetar("offline native fixture");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) { LOG("SDL init: %s", SDL_GetError()); return 1; }
     IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
@@ -136,8 +152,11 @@ int reborn_fixture_main(int argc, char **argv) {
     SDL_GL_SetSwapInterval(1);
     if (!(graphics = gfx_iniciar())) { LOG("gfx init failed"); goto done; }
     if (!(text = txt_iniciar(resources, (float)w / NV_TELA_W))) { LOG("text init failed"); goto done; }
+    tex_escala((float)w / NV_TELA_W);
+    checkpoint("texture-init");
     if (!(textures = tex_iniciar(192))) { LOG("texture init failed"); goto done; }
     gfx_borrao_iniciar(480, 270);
+    checkpoint("native-home-init");
     artehero_definir_falhou(tex_falhou);
     tex_cache_dir(cache);
     gfx_icones_dir(art);
@@ -150,6 +169,7 @@ int reborn_fixture_main(int argc, char **argv) {
     AddonRemoto addon = { .nome = "Offline fixture", .url = "http://127.0.0.1:1/manifest.json", .ativo = 1 };
     addons_definir_lista(&addon, 1);
     seed_catalog(art);
+    checkpoint("catalog-published");
     home_ir_topo();
     Uint32 previous = SDL_GetTicks();
     int first_frame = 1, paused = 0;
@@ -173,7 +193,11 @@ int reborn_fixture_main(int argc, char **argv) {
         float dt = (now - previous) / 1000.0f;
         previous = now;
         if (dt > .05f) dt = .05f;
-        tex_bombear(8);
+        ++frame_number;
+        cat_quadro();
+        early_stage("artwork-upload");
+        tex_bombear(3);
+        early_stage("home-update");
         reborn_legacy_home_api.update(dt, now);
         ctx_atualizar(dt, now);
         menu_pilula_mostrar(home_topo_fracao());
@@ -184,13 +208,17 @@ int reborn_fixture_main(int argc, char **argv) {
             LOG("Fixture action: open/resume, focus=%s", reborn_legacy_home_api.focused_item(&focused) ? focused.titulo : "unknown");
         }
         if (menu_escolheu()) { LOG("Fixture navigation action: %d", menu_destino()); menu_definir_destino(MENU_INICIO); }
-        if (home_quer_sair()) { running = 0; break; }
+        if (home_quer_sair()) { checkpoint("home-requested-exit"); running = 0; break; }
         ponteiro_quadro(now);
-        txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro();
+        gfx_novo_quadro(); tex_novo_quadro();
+        gfx_sem_recorte();
         gfx_ambiente_preparar();
+        txt_novo_quadro();
         glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
         gfx_ambiente(1.0f);
+        early_stage("home-draw");
         reborn_legacy_home_api.draw(now);
+        early_stage("overlays-draw");
         menu_desenhar(now);
         home_holofote_desenhar(now);
         ctx_desenhar(now);
@@ -198,10 +226,14 @@ int reborn_fixture_main(int argc, char **argv) {
         ilha_posicionar(0);
         ilha_desenhar(now);
         ponteiro_desenhar();
+        gfx_ambiente_descarregar();
+        early_stage("swap");
         SDL_GL_SwapWindow(window);
-        if (first_frame) { LOG("FIRST_NATIVE_HOME_FRAME"); first_frame = 0; }
+        if (first_frame) { checkpoint("FIRST_NATIVE_HOME_FRAME"); first_frame = 0; }
+        else if (frame_number == 60) checkpoint("60_FRAMES_RENDERED");
         SDL_Delay(1);
     }
+    checkpoint("native-loop-exit");
     reborn_legacy_home_api.close();
     result = 0;
 done:
@@ -211,6 +243,7 @@ done:
     if (gl) SDL_GL_DeleteContext(gl);
     if (window) SDL_DestroyWindow(window);
     IMG_Quit(); SDL_Quit();
+    checkpoint(result == 0 ? "normal-exit" : "startup-failure");
     LOG("Fixture stopped: %d", result);
     return result;
 }

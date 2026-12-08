@@ -5,6 +5,12 @@
     <application android:label="Reborn Native Fixture" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
         android:extractNativeLibs="true">
+        <activity android:name=".DiagnosticsActivity" android:exported="true"
+            android:process=":diagnostics" android:label="Reborn Fixture Diagnostics">
+            <intent-filter><action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".FixtureActivity" android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|density">

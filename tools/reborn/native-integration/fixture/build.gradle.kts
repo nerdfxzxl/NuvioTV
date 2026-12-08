@@ -7,8 +7,8 @@ android {
         applicationId = "com.nuvio.tv.nativefixture"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-offline"
+        versionCode = 2
+        versionName = "0.2-offline"
         ndk { abiFilters += providers.gradleProperty("fixtureAbi").get() }
     }
     sourceSets.getByName("main") {
