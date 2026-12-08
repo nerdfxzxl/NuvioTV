@@ -51,6 +51,17 @@ internal class NativeHomeSnapshot<T>(
     fun resolve(generation: Long, sequence: Long, index: Int): T? =
         if (this.generation == generation && this.sequence == sequence) targets.getOrNull(index) else null
 
+    /** Legacy can compact or reorder Continue Watching. Never trust a flat
+     * index in the live renderer. Ambiguous duplicates fail closed. */
+    fun resolveIdentity(generation: Long, sequence: Long, row: String, id: String,
+                        type: String, season: Int, episode: Int): T? {
+        if (this.generation != generation || this.sequence != sequence) return null
+        return rows.singleOrNull { it.key == row }?.cards?.singleOrNull {
+            it.nativeId == id && it.type == type &&
+                it.season.coerceIn(0,100000) == season && it.episode.coerceIn(0,100000) == episode
+        }?.target
+    }
+
     fun encode(): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->

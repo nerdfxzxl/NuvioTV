@@ -12,6 +12,7 @@
 #include "legacy_home_api.h"
 #include "dpad_gestures.h"
 #include "catalog_mailbox.h"
+#include "home_action.h"
 #include "dados.h"
 #include "ajustes.h"
 #include "addons.h"
@@ -37,7 +38,7 @@ static unsigned long frame_number;
 static RbDpad dpad;
 static SDL_FingerID dpad_finger;
 static int dpad_finger_active;
-static uint64_t render_generation;
+static uint64_t render_generation, render_sequence;
 
 static void checkpoint(const char *stage) {
     if (!diagnostic_path[0]) return;
@@ -152,14 +153,34 @@ static void apply_pending_catalog(void) {
     if(generation!=render_generation) {
         reborn_legacy_home_api.publish_catalog(NULL,0,NULL,0);
         home_ir_topo();
-        render_generation=generation;
+        render_generation=generation; render_sequence=0; rb_action_clear();
     }
     if(ready) {
         unsigned before=cat_revisao();
         reborn_legacy_home_api.publish_catalog(next.items,next.item_count,next.rows,next.row_count);
-        if(cat_revisao()!=before) rb_catalog_ack(next.generation,next.sequence);
+        if(cat_revisao()!=before) { render_sequence=next.sequence; rb_catalog_ack(next.generation,next.sequence); }
         reborn_catalog_free(&next);
     }
+}
+static void publish_title_action(int kind) {
+    if(!render_generation || !render_sequence) return;
+    HomeItem focused;
+    if(!reborn_legacy_home_api.focused_item(&focused)) return;
+    const CatItem *item=cat_item(focused.indice);
+    if(!item) return;
+    RbHomeAction a={.generation=render_generation,.sequence=render_sequence,
+        .kind=kind,.season=item->temporada,.episode=item->episodio};
+    int matches=0;
+    for(int i=0;i<cat_n_fileiras();i++) {
+        const CatFileira *row=cat_fileira(i);
+        if(row && focused.indice>=row->ini && focused.indice-row->ini<row->n) {
+            snprintf(a.row,sizeof a.row,"%s",row->chave); matches++;
+        }
+    }
+    if(matches!=1) return;
+    snprintf(a.id,sizeof a.id,"%s",item->imdb);
+    snprintf(a.type,sizeof a.type,"%s",item->tipo);
+    rb_action_offer(&a);
 }
 static int resize(SDL_Window *window, int *w, int *h) {
     int nw, nh;
@@ -185,7 +206,8 @@ int reborn_fixture_main(int argc, char **argv) {
         snprintf(cache, sizeof cache, "%s/cache", data) >= (int)sizeof cache) return 1;
     snprintf(diagnostic_path, sizeof diagnostic_path, "%s/last-stage.txt", data);
     frame_number = 0;
-    render_generation = 0;
+    render_generation = render_sequence = 0;
+    rb_action_clear();
     checkpoint("native-entry");
     setenv("NUVIO_DADOS", data, 1);
     setenv("NUVIO_CACHE", cache, 1);
@@ -264,7 +286,9 @@ int reborn_fixture_main(int argc, char **argv) {
         menu_pilula_mostrar(home_topo_fracao());
         menu_atualizar(dt, now);
         corviva_quadro(dt, ajustes_cor_viva(), ajustes_cor_logo(), ajustes_animacoes_reduzidas());
-        if (reborn_legacy_home_api.consume_open() || home_pediu_tocar()) {
+        int open = reborn_legacy_home_api.consume_open(), resume = home_pediu_tocar();
+        if (open || resume) {
+            publish_title_action(resume ? RB_ACTION_RESUME : RB_ACTION_OPEN);
             HomeItem focused;
             LOG("Fixture action: open/resume, focus=%s", reborn_legacy_home_api.focused_item(&focused) ? focused.titulo : "unknown");
         }

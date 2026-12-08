@@ -84,6 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C legacy-reference rev-parse HEAD)" = "955764652ad71b3ffb4ffe5d6aed4b340ec6070e"
+          python3 tools/reborn/native-integration/patch-renderer-artwork.py legacy-reference
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           ndk="$sdk/ndk/27.2.12479018"
           cmake="$sdk/cmake/3.22.1/bin/cmake"

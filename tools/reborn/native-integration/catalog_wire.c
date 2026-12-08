@@ -60,7 +60,7 @@ void reborn_catalog_free(RebornCatalog *out) {
 }
 int reborn_catalog_decode(const unsigned char *data,size_t len,
     const char *root,RebornCatalog *out) {
-    if(!data||!root||root[0]!='/'||!out||len>REBORN_WIRE_MAX)return 0;
+    if(!data||!root||(!(!strcmp(root,"https://reborn.invalid/art"))&&root[0]!='/')||!out||len>REBORN_WIRE_MAX)return 0;
     RebornCatalog tmp={0};Reader r={data,len};uint32_t magic;
     if(!read32(&r,&magic)||magic!=0x524e4831||
        !read64(&r,&tmp.generation)||!read64(&r,&tmp.sequence)||

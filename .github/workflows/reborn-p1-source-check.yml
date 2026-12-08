@@ -2,7 +2,7 @@ name: Reborn P1 source check
 
 on:
   push:
-    branches: [feature/p1-home-navigation]
+    branches: [feature/p1-home-navigation, feature/p1-native-renderer-integration]
     paths:
       - '.github/workflows/reborn-p1-source-check.yml'
       - '.github/workflows/reborn-arm-release.yml'

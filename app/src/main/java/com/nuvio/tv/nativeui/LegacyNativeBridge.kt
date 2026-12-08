@@ -19,6 +19,8 @@ internal object LegacyNativeBridge {
     @JvmStatic external fun nativeSubmitCatalog(packet: ByteArray, artworkRoot: String): Boolean
     /** [generation, sequence]; sequence 0 means no acknowledged catalog for this generation. */
     @JvmStatic external fun nativeAppliedCatalog(): LongArray
+    /** One queued UI action; generation and sequence are checked again in Kotlin. */
+    @JvmStatic external fun nativePollAction(): Array<String>?
     @JvmStatic external fun nativeViewport(width: Int, height: Int, mobile: Boolean): FloatArray
     /** Returns row, column, then the native per-row remembered columns. */
     @JvmStatic external fun nativeMoveFocus(

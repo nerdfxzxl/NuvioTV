@@ -4,6 +4,8 @@
 #include "focus.h"
 #include "catalog_wire.h"
 #include "catalog_mailbox.h"
+#include "home_action.h"
+#include <stdio.h>
 #ifdef REBORN_RENDERER_LINKED
 #include "legacy_home_api.h"
 #endif
@@ -126,7 +128,8 @@ Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeInspectCatalog(JNIEnv *env, 
 JNIEXPORT jboolean JNICALL
 Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeBeginCatalog(JNIEnv *env,jclass cls,jlong generation) {
     (void)env; (void)cls;
-    return generation>0 && rb_catalog_begin((uint64_t)generation);
+    if(generation<=0 || !rb_catalog_begin((uint64_t)generation)) return JNI_FALSE;
+    rb_action_clear(); return JNI_TRUE;
 }
 JNIEXPORT jboolean JNICALL
 Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeSubmitCatalog(JNIEnv *env,jclass cls,jbyteArray packet,jstring root) {
@@ -156,4 +159,31 @@ Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeAppliedCatalog(JNIEnv *env,j
     jlongArray out=(*env)->NewLongArray(env,2);
     if(out) (*env)->SetLongArrayRegion(env,out,0,2,values);
     return out;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativePollAction(JNIEnv *env,jclass cls) {
+    (void)cls; RbHomeAction a={0};
+    if(!rb_action_take(&a)) return NULL;
+    uint64_t g,s; rb_catalog_applied(&g,&s);
+    if(a.generation!=g || a.sequence!=s) return NULL;
+    char gen[32],seq[32],kind[16],season[16],episode[16];
+    snprintf(gen,sizeof gen,"%llu",(unsigned long long)a.generation);
+    snprintf(seq,sizeof seq,"%llu",(unsigned long long)a.sequence);
+    snprintf(kind,sizeof kind,"%d",a.kind);
+    snprintf(season,sizeof season,"%d",a.season);
+    snprintf(episode,sizeof episode,"%d",a.episode);
+    const char *values[]={gen,seq,kind,a.row,a.id,a.type,season,episode};
+    jclass string=(*env)->FindClass(env,"java/lang/String");
+    if(!string) return NULL;
+    jobjectArray result=(*env)->NewObjectArray(env,8,string,NULL);
+    if(!result) return NULL;
+    for(int i=0;i<8;i++) {
+        jstring v=(*env)->NewStringUTF(env,values[i]);
+        if(!v) return NULL;
+        (*env)->SetObjectArrayElement(env,result,i,v);
+        (*env)->DeleteLocalRef(env,v);
+        if((*env)->ExceptionCheck(env)) return NULL;
+    }
+    return result;
 }

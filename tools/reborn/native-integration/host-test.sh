@@ -11,7 +11,7 @@ cc -std=c11 -Wall -Wextra -Werror -DNV_ANDROID -I"$root" -I"$legacy/src" "$root/
 "$out/mailbox-test"
 cc -shared -fPIC -O2 -Wall -Wextra -Werror -DNV_TOUCH_UI -DNV_ANDROID \
   -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I"$legacy/src" \
-  "$root/bridge.c" "$root/catalog_wire.c" "$root/catalog_mailbox.c" "$legacy/src/layout.c" "$legacy/src/focus.c" \
+  "$root/bridge.c" "$root/catalog_wire.c" "$root/catalog_mailbox.c" "$root/home_action.c" "$legacy/src/layout.c" "$legacy/src/focus.c" \
   -pthread -o "$out/libreborn_legacy_home.so"
 javac -d "$out" "$root/test/LegacyNativeBridge.java"
 java -cp "$out" com.nuvio.tv.nativeui.LegacyNativeBridge "$out/libreborn_legacy_home.so"
@@ -19,6 +19,6 @@ java -cp "$out" com.nuvio.tv.nativeui.LegacyNativeBridge "$out/libreborn_legacy_
 # Run the actual Kotlin packet encoder through the actual C decoder.
 project="$(cd "$root/../../.." && pwd)"
 native="$project/app/src/main/java/com/nuvio/tv/nativeui"
-kotlinc "$native/NativeHomeSnapshot.kt" "$native/LegacyNativeBridge.kt" \
+kotlinc "$native/NativeHomeSnapshot.kt" "$native/NativeHomeArtworkRegistry.kt" "$native/LegacyNativeBridge.kt" \
     "$root/test/NativeCatalogCases.kt" -include-runtime -d "$out/catalog.jar"
 java -jar "$out/catalog.jar" "$out/libreborn_legacy_home.so"
