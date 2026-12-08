@@ -4,6 +4,10 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import com.nuvio.tv.ui.util.PhoneNavigationPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +62,15 @@ fun LayoutSettingsContent(
     val streamBadgeUiState by viewModel.streamBadgeUiState.collectAsStateWithLifecycle()
     val customPosterQrState by viewModel.customPosterQrState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val view = LocalView.current
+    val phoneNavigationAvailable = remember(context) { PhoneNavigationPreferences.available(context) }
+    var dpadGestures by remember(context) { mutableStateOf(PhoneNavigationPreferences.enabled(context)) }
+    val togglePhoneNavigation = {
+        dpadGestures = !dpadGestures
+        PhoneNavigationPreferences.setEnabled(context, dpadGestures)
+        if (dpadGestures) view.requestFocusFromTouch()
+        Unit
+    }
     val sections = visibleLayoutSections(
         essentialMode = essentialMode,
         focusedPosterHasOptions = uiState.focusedPosterHasOptions()
@@ -98,6 +111,22 @@ fun LayoutSettingsContent(
                         contentPadding = PaddingValues(bottom = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
                     ) {
+                        if (phoneNavigationAvailable) {
+                            item(key = "reborn_phone_navigation") {
+                                SettingsToggleRow(
+                                    title = stringResource(R.string.reborn_dpad_gestures),
+                                    subtitle = stringResource(
+                                        if (dpadGestures) R.string.reborn_dpad_gestures_on
+                                        else R.string.reborn_dpad_gestures_off
+                                    ),
+                                    checked = dpadGestures,
+                                    onToggle = togglePhoneNavigation,
+                                    modifier = Modifier.pointerInput(dpadGestures) {
+                                        detectTapGestures(onTap = { togglePhoneNavigation() })
+                                    }
+                                )
+                            }
+                        }
                         items(items = sections, key = { it.name }) { section ->
                             val expanded = section.name in expandedSections
                             SettingsCollapsibleSection(

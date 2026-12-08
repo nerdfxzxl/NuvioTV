@@ -8,6 +8,16 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.ViewConfiguration
+import android.os.SystemClock
+import android.widget.EditText
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.nuvio.tv.ui.util.PhoneDpadGestureController
+import com.nuvio.tv.ui.util.PhoneNavigationPreferences
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -1439,6 +1449,8 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        phoneDpadGestures.cancel()
+        interceptPhoneGesture = false
         super.onPause()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = false
     }
@@ -1457,6 +1469,42 @@ open class MainActivity : ComponentActivity() {
     override fun onUserInteraction() {
         super.onUserInteraction()
         ambientIdleController.onInteraction()
+    }
+
+    private val phoneDpadGestures by lazy {
+        PhoneDpadGestureController(this, ::emitPhoneGestureKey)
+    }
+    private var interceptPhoneGesture = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val imeVisible = ViewCompat.getRootWindowInsets(window.decorView)
+                ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            interceptPhoneGesture = !imeVisible && currentFocus !is EditText &&
+                PhoneNavigationPreferences.canIntercept(this, event)
+            if (!interceptPhoneGesture) phoneDpadGestures.cancel()
+            else onUserInteraction()
+        }
+        if (!interceptPhoneGesture) return super.dispatchTouchEvent(event)
+        phoneDpadGestures.handle(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            interceptPhoneGesture = false
+        }
+        return true
+    }
+
+    private fun emitPhoneGestureKey(code: Int, longPress: Boolean) {
+        if (window.decorView.isInTouchMode) {
+            (currentFocus ?: window.decorView).requestFocusFromTouch()
+        }
+        val now = SystemClock.uptimeMillis()
+        val down = if (longPress) now - ViewConfiguration.getLongPressTimeout() else now
+        fun event(action: Int, time: Long, repeat: Int = 0, flags: Int = 0) =
+            KeyEvent(down, time, action, code, repeat, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags, InputDevice.SOURCE_DPAD)
+        dispatchKeyEvent(event(KeyEvent.ACTION_DOWN, down))
+        if (longPress) dispatchKeyEvent(event(KeyEvent.ACTION_DOWN, now, 1, KeyEvent.FLAG_LONG_PRESS))
+        dispatchKeyEvent(event(KeyEvent.ACTION_UP, now))
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

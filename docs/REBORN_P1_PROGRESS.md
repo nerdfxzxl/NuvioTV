@@ -9,7 +9,7 @@ Base: 86c3679f463bd4f9db49ace3cf28c7f1ef2dcbef (successful signed P0.1 build #2,
 
 ## Pending (not accepted)
 - Compile and add automated touch/key parity tests; ensure scroll cancels tap and long press and selection occurs once. Verify all LightweightCard callers.
-- Port global selectable Touch / D-pad gesture modes; default touch on phones, preserve physical remotes, swipes produce directional events, double tap OK and double-tap hold long OK; handle IME, accessibility, cancellation, player overlay and focus restoration. No global gesture implementation yet.
+- Global selectable Touch / D-pad gesture modes have initial source implementation: default touch, Settings > Layout toggle, swipes, double tap OK, second-tap hold long OK, touchscreen-only interception with IME/accessibility bypass, pause/cancel cleanup. Not compiled or physically tested. Verify event delivery/focus and overlay behavior, and extend normal touch support beyond modern cards. Add gesture tests.
 - Profile startup and cold/warm poster scrolling, image decoding, prefetch, layout and frame scheduling. Optimize from measured results.
 - Recreate Legacy hero, multi-catalog selection, loop six titles, poster expansion, per-row style and sizes, dynamic clock, Back/focus behavior and AMOLED background. Do not mark design complete before comparison.
 - Extend regression tests, run signed ARM32/ARM64 workflow once implementation is ready, then physical phone/TV acceptance. No APK requested for this partial checkpoint.
