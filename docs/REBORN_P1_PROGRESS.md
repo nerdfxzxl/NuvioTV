@@ -16,3 +16,6 @@ Base: 86c3679f463bd4f9db49ace3cf28c7f1ef2dcbef (successful signed P0.1 build #2,
 - Previous Copilot smoke test issue #1 reported insufficient GitHub AI credits; do not spend on additional credits without user authorization.
 
 Gesture recognizer extracted for deterministic JVM tests (seven test cases: directions, tap, hold, cancel, movement, and timeout). Source-only CI requested; compilation and tests are not yet verified.
+
+## CI caching and fail-fast checkpoint
+Source check #1 (47988515150) passed: Gradle 5m36s; logs confirm cache-read-only=true and no cache saved. Enable writable basic GitHub Gradle cache on the trusted P1 branch for secret-free source checks only. No permanent signing or authorized client values are loaded there. Cache only pinned public Usenet binaries separately with manifest hash key; verify SHA-256 on every run. Run diff/changed XML/Python and native manifest regression preflight before Gradle. Source pushes trigger no-APK checks; final release keeps Gradle cache read-only with config cache disabled, verifies real signing/client configuration separately, tests before APK assembly. Keep current signing and ABI validation. Compare cache save/restore and wall times in subsequent runs; actual speedup unverified. This does not change runtime application source.

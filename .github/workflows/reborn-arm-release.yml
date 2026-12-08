@@ -21,11 +21,43 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Fast source preflight
+        run: |
+          git diff --check HEAD^ HEAD
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import xml.etree.ElementTree as ET
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", "--diff-filter=ACMRT", "-z", "HEAD^", "HEAD"]
+          ).decode().split("\0")
+          for name in changed:
+              if not name:
+                  continue
+              path = pathlib.Path(name)
+              if path.suffix == ".xml":
+                  ET.parse(path)
+              elif path.suffix == ".py":
+                  compile(path.read_bytes(), name, "exec")
+          print("Changed XML and Python syntax checked.")
+          PY
+          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+      # Do not publish task-output caches from a secret-bearing release build.
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Restore pinned Usenet binaries
+        uses: actions/cache@v4
+        with:
+          path: native/usenet/prebuilt/*/libnuvio_usenet.so
+          key: reborn-usenet-v1-${{ runner.os }}-${{ hashFiles('native/usenet/prebuilt/manifest.json') }}
       - name: Configure authorized client settings
         env:
           LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
@@ -41,12 +73,13 @@ jobs:
         run: python3 tools/reborn/configure-signing.py
       - name: Verify official Usenet sidecars
         run: |
-          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
-      - name: Run upstream regression suite and assemble optimized ARM APKs
+      - name: Run upstream and Reborn regression suite before packaging
         run: |
-          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullRelease --build-cache --stacktrace
+          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --build-cache --no-configuration-cache --stacktrace
+      - name: Assemble optimized ARM APKs only after tests pass
+        run: ./gradlew -PrebornBuild=true :app:assembleFullRelease --build-cache --no-configuration-cache --stacktrace
       - name: Verify package identities, signatures, ABIs and size
         run: python3 tools/reborn/verify-apks.py
       - name: Upload ARM64 APK

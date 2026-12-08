@@ -5,6 +5,12 @@ on:
     branches: [feature/p1-home-navigation]
     paths:
       - '.github/workflows/reborn-p1-source-check.yml'
+      - 'app/src/**'
+      - '**/*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'native/usenet/**'
+      - 'tests/usenet_prebuilts_test.py'
   workflow_dispatch:
 
 permissions:
@@ -19,29 +25,50 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Fast source preflight
+        run: |
+          git diff --check HEAD^ HEAD
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import xml.etree.ElementTree as ET
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", "--diff-filter=ACMRT", "-z", "HEAD^", "HEAD"]
+          ).decode().split("\0")
+          for name in changed:
+              if not name:
+                  continue
+              path = pathlib.Path(name)
+              if path.suffix == ".xml":
+                  ET.parse(path)
+              elif path.suffix == ".py":
+                  compile(path.read_bytes(), name, "exec")
+          print("Changed XML and Python syntax checked.")
+          PY
+          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+      # Source checks never load the owner's client configuration or signing bundle.
       - uses: gradle/actions/setup-gradle@v6
-      - name: Configure authorized client settings
-        env:
-          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
-          NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
-          NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
-          NUVIO_SUPABASE_FALLBACK_URL: ${{ secrets.NUVIO_SUPABASE_FALLBACK_URL }}
-          TV_LOGIN_WEB_BASE_URL: ${{ secrets.TV_LOGIN_WEB_BASE_URL }}
-          DEVICE_LOGIN_WEB_BASE_URL: ${{ secrets.DEVICE_LOGIN_WEB_BASE_URL }}
-        run: python3 tools/reborn/configure-client.py
-      - name: Configure permanent independent signing
-        env:
-          REBORN_SIGNING_BUNDLE_BASE64: ${{ secrets.REBORN_SIGNING_BUNDLE_BASE64 }}
-        run: python3 tools/reborn/configure-signing.py
+        with:
+          cache-provider: basic
+          cache-read-only: false
+          cache-cleanup: on-success
+      - name: Restore pinned Usenet binaries
+        uses: actions/cache@v4
+        with:
+          path: native/usenet/prebuilt/*/libnuvio_usenet.so
+          key: reborn-usenet-v1-${{ runner.os }}-${{ hashFiles('native/usenet/prebuilt/manifest.json') }}
       - name: Verify official Usenet sidecars
         run: |
-          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
       - name: Compile and run targeted JVM regressions (no APK)
+        env:
+          CI_USE_DEBUG_SIGNING: 'true'
         run: |
-          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --build-cache --stacktrace
+          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --build-cache --no-configuration-cache --stacktrace
