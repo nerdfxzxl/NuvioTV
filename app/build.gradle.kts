@@ -116,6 +116,7 @@ fun truthy(value: String?): Boolean {
 val buildingAppBundle = gradle.startParameter.taskNames.any { it.contains("bundle", ignoreCase = true) }
 // Isolated fork build profile; ordinary upstream builds retain their original settings.
 val rebornBuild = truthy(providers.gradleProperty("rebornBuild").orNull)
+val rebornNativeHome = rebornBuild && truthy(providers.gradleProperty("rebornNativeHome").orNull)
 val useDebugReleaseSigning = env("CI_USE_DEBUG_SIGNING").equals("true", ignoreCase = true)
 val useLocalFfmpegDecoder = truthy(
     providers.gradleProperty("useLocalFfmpegDecoder").orNull
@@ -141,6 +142,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 36
+        buildConfigField("boolean", "REBORN_NATIVE_HOME", rebornNativeHome.toString())
         versionCode = 1084
         versionName = "1.2.0-beta.5"
 
@@ -346,6 +348,13 @@ android {
             jniLibs.srcDirs("src/main/jniLibs")
             jniLibs.srcDir(layout.buildDirectory.dir("generated/usenet/jniLibs"))
             assets.srcDir(rootProject.file("native/usenet/licenses"))
+            if (rebornNativeHome) {
+                val root = rootProject.file("native/reborn-home-generated")
+                java.srcDir(root.resolve("java"))
+                java.srcDir(rootProject.file("tools/reborn/native-integration/production/java"))
+                assets.srcDir(root.resolve("assets"))
+                jniLibs.srcDir(root.resolve("libs"))
+            }
         }
     }
 

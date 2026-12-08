@@ -91,7 +91,8 @@ fun HomeScreen(
     onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit = onContinueWatchingClick,
     onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit = onContinueWatchingClick,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit = { _, _, _ -> },
-    onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> }
+    onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
+    onNativeMenu: (Int) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -269,6 +270,12 @@ fun HomeScreen(
             startupLoadingState?.complete = true
         }
     }
+
+    val nativeActive = com.nuvio.tv.nativeui.NativeHomeRoute(
+        viewModel, homeStableGateReleased && modernPresentationReady && hasCatalogContent,
+        onNavigateToDetailStable, onContinueWatchingClickStable, onNativeMenu
+    )
+    if (nativeActive) return
 
     Box(
         modifier = Modifier.fillMaxSize()

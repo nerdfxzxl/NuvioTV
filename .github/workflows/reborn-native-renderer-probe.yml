@@ -153,9 +153,38 @@ jobs:
           "$sdk/build-tools/35.0.0/aapt" dump permissions "$apk" | tee "$root/permissions.txt"
           if grep -F 'android.permission.INTERNET' "$root/permissions.txt"; then exit 1; fi
           unzip -l "$apk" | grep "lib/$ABI/libreborn_legacy_home.so"
+      - name: Stage native renderer for signed Reborn packaging
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/native-fixture"
+          out="$RUNNER_TEMP/production-native"
+          mkdir -p "$out/libs"
+          cp -a "$root/libs/$ABI" "$out/libs/"
+          if [[ "$ABI" == arm64-v8a ]]; then
+            cp -a "$root/java" "$root/assets" "$out/"
+            mkdir -p "$out/assets/legacy-provenance"
+            cp legacy-reference/LICENSE* "$out/assets/legacy-provenance/"
+            printf '%s\n' '955764652ad71b3ffb4ffe5d6aed4b340ec6070e' > "$out/assets/legacy-provenance/revision.txt"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reborn-native-package-${{ matrix.abi }}
+          path: ${{ runner.temp }}/production-native/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: native-home-offline-fixture-${{ matrix.abi }}
           path: ${{ runner.temp }}/native-fixture/output/native-home-fixture.apk
           if-no-files-found: error
           retention-days: 7
+
+  integrated-candidate:
+    needs: android-link
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[native-candidate]') }}
+    uses: ./.github/workflows/reborn-arm-release.yml
+    with:
+      native_home: true
+    secrets: inherit

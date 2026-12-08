@@ -9,6 +9,10 @@ on:
       - 'tools/reborn/**'
   workflow_dispatch:
   workflow_call:
+    inputs:
+      native_home:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -61,6 +65,21 @@ jobs:
         with:
           path: native/usenet/prebuilt/*/libnuvio_usenet.so
           key: reborn-usenet-v1-${{ runner.os }}-${{ hashFiles('native/usenet/prebuilt/manifest.json') }}
+      - uses: actions/download-artifact@v4
+        if: inputs.native_home
+        with:
+          pattern: reborn-native-package-*
+          path: native/reborn-home-generated
+          merge-multiple: true
+      - name: Validate staged native Home
+        if: inputs.native_home
+        run: |
+          for abi in arm64-v8a armeabi-v7a; do
+            for lib in libSDL2.so libmain.so libreborn_legacy_home.so; do
+              test -s "native/reborn-home-generated/libs/$abi/$lib"
+            done
+          done
+          test -s native/reborn-home-generated/java/org/libsdl/app/SDLActivity.java
       - name: Configure authorized client settings
         env:
           LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
@@ -80,11 +99,18 @@ jobs:
           python3 native/usenet/scripts/check_prebuilts.py
       - name: Run upstream and Reborn regression suite before packaging
         run: |
-          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --tests '*RebornHeroSelectionTest' --tests '*RebornRowStyleTest' --build-cache --no-configuration-cache --stacktrace
+          ./gradlew -PrebornBuild=true -PrebornNativeHome=${{ inputs.native_home || false }} :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --tests '*RebornHeroSelectionTest' --tests '*RebornRowStyleTest' --build-cache --no-configuration-cache --stacktrace
       - name: Assemble optimized ARM APKs only after tests pass
-        run: ./gradlew -PrebornBuild=true :app:assembleFullRelease --build-cache --no-configuration-cache --stacktrace
+        run: ./gradlew -PrebornBuild=true -PrebornNativeHome=${{ inputs.native_home || false }} :app:assembleFullRelease --build-cache --no-configuration-cache --stacktrace
       - name: Verify package identities, signatures, ABIs and size
-        run: python3 tools/reborn/verify-apks.py
+        run: |
+          python3 tools/reborn/verify-apks.py
+          if [[ "${{ inputs.native_home }}" == "true" ]]; then
+            for apk in dist/Reborn-*.apk; do
+              unzip -l "$apk" | grep -E "lib/[^/]+/libreborn_legacy_home.so"
+              unzip -l "$apk" | grep -F "assets/legacy-provenance/revision.txt"
+            done
+          fi
       - name: Upload ARM64 APK
         uses: actions/upload-artifact@v7
         with:

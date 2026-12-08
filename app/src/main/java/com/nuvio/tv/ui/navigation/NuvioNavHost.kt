@@ -330,6 +330,18 @@ private fun PlaybackNavHost(
                 },
                 onNavigateToFolderDetail = { collectionId, folderId ->
                     navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId))
+                },
+                onNativeMenu = { destination ->
+                    val route = when (destination) {
+                        1 -> Screen.Discover.route
+                        3 -> Screen.Search.route
+                        4 -> Screen.Library.route
+                        5 -> Screen.Calendar.route
+                        6 -> Screen.ManageProfiles.route
+                        7 -> Screen.Settings.route
+                        else -> null
+                    }
+                    if (route != null) navController.navigate(route)
                 }
             )
         }

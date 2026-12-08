@@ -25,3 +25,26 @@ s = s.replace(anchor, anchor + '''
 #endif
 ''',1)
 p.write_text(s)
+
+# The candidate must not run Legacy's independent network/account stack.
+p = Path(sys.argv[1]) / "src/rede.c"
+s = p.read_text()
+anchor = "static int abrirAte(unsigned long ms) {"
+assert s.count(anchor) == 1
+s = s.replace(anchor, anchor + '\n  if (getenv("REBORN_LIVE_HOME")) return 0;', 1)
+p.write_text(s)
+# Account mutations remain official-only. In the native candidate expose
+# only the original row style editor until official mutation adapters exist.
+p = Path(sys.argv[1]) / "src/ctxmenu.c"
+s = p.read_text()
+anchor = "  if (!ci) return;\n  // A LINHA DO AMIGO"
+assert s.count(anchor) == 1
+s = s.replace(anchor, '''  if (!ci) return;
+  if (getenv("REBORN_LIVE_HOME")) {
+    if (filChave[0] && fil_estilos(filChave, NULL, NULL, FIL_TIPO_N)>0)
+      juntar("Estilo da fileira", OP_ESTILO);
+    foco=0;
+    return;
+  }
+  // A LINHA DO AMIGO''', 1)
+p.write_text(s)

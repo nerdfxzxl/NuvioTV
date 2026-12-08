@@ -83,6 +83,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <activity android:name=".nativeui.NativeHomeActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|layoutDirection|fontScale|locale"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

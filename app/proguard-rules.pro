@@ -155,3 +155,8 @@
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep interface com.k2fsa.sherpa.onnx.** { *; }
+
+# SDL and original Legacy JNI callbacks in the native Home candidate.
+-keep class org.libsdl.app.** { *; }
+-keep class com.nuvio.tv.nativeui.LegacyNativeBridge { *; }
+-keep class com.nuvio.tv.nativeui.NativeHomeActivity { *; }

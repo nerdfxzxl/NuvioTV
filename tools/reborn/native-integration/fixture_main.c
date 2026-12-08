@@ -13,6 +13,7 @@
 #include "dpad_gestures.h"
 #include "catalog_mailbox.h"
 #include "home_action.h"
+#include "fileiras.h"
 #include "dados.h"
 #include "ajustes.h"
 #include "addons.h"
@@ -33,6 +34,7 @@
 static CatItem items[ROWS * ITEMS];
 static CatFileira rows[ROWS];
 static int running = 1;
+static int live_home, dpad_mode = 1;
 static char diagnostic_path[600];
 static unsigned long frame_number;
 static RbDpad dpad;
@@ -157,6 +159,10 @@ static void apply_pending_catalog(void) {
     }
     if(ready) {
         unsigned before=cat_revisao();
+        for(int i=0;i<next.row_count;i++) {
+            CatFileira *r=&next.rows[i];
+            if(strcmp(r->chave,"continue_watching")) fil_registrar(r->chave,r->titulo,"reborn",r->tipo,r->n);
+        }
         reborn_legacy_home_api.publish_catalog(next.items,next.item_count,next.rows,next.row_count);
         if(cat_revisao()!=before) { render_sequence=next.sequence; rb_catalog_ack(next.generation,next.sequence); }
         reborn_catalog_free(&next);
@@ -199,7 +205,10 @@ static int resize(SDL_Window *window, int *w, int *h) {
 __attribute__((visibility("default")))
 int reborn_fixture_main(int argc, char **argv) {
     running = 1;
-    if (argc != 3) { LOG("Expected resource and sandbox paths; argc=%d", argc); return 1; }
+    if (argc != 3 && argc != 4) { LOG("Expected resource and sandbox paths; argc=%d", argc); return 1; }
+    live_home = argc == 4;
+    dpad_mode = !live_home || !strcmp(argv[3],"live-dpad");
+    if(live_home) setenv("REBORN_LIVE_HOME","1",1); else unsetenv("REBORN_LIVE_HOME");
     const char *resources = argv[1], *data = argv[2];
     char art[512], cache[512];
     if (snprintf(art, sizeof art, "%s/art", resources) >= (int)sizeof art ||
@@ -248,7 +257,10 @@ int reborn_fixture_main(int argc, char **argv) {
      * This placeholder is loopback-only and the APK has no INTERNET permission. */
     AddonRemoto addon = { .nome = "Offline fixture", .url = "http://127.0.0.1:1/manifest.json", .ativo = 1 };
     addons_definir_lista(&addon, 1);
-    seed_catalog(art);
+    if(live_home) {
+        ctx_abrir_sessao(); home_abrir_sessao();
+        reborn_legacy_home_api.publish_catalog(NULL,0,NULL,0);
+    } else seed_catalog(art);
     checkpoint("catalog-published");
     home_ir_topo();
     Uint32 previous = SDL_GetTicks();
@@ -266,7 +278,7 @@ int reborn_fixture_main(int argc, char **argv) {
             if (event.type == SDL_APP_DIDENTERFOREGROUND) {
                 paused = 0; previous = SDL_GetTicks(); continue;
             }
-            if (!gesture_event(&event) && !ponteiro_evento(&event, deliver)) deliver(&event);
+            if (!(dpad_mode && gesture_event(&event)) && !ponteiro_evento(&event, deliver)) deliver(&event);
         }
         if (!running) break;
         if (paused || !resize(window, &w, &h)) { SDL_Delay(25); continue; }
@@ -292,7 +304,14 @@ int reborn_fixture_main(int argc, char **argv) {
             HomeItem focused;
             LOG("Fixture action: open/resume, focus=%s", reborn_legacy_home_api.focused_item(&focused) ? focused.titulo : "unknown");
         }
-        if (menu_escolheu()) { LOG("Fixture navigation action: %d", menu_destino()); menu_definir_destino(MENU_INICIO); }
+        if (menu_escolheu()) {
+            int dest=menu_destino();
+            if(live_home && (dest==MENU_EXPLORAR || dest==MENU_BUSCAR || dest==MENU_BIBLIOTECA || dest==MENU_AGENDA || dest==MENU_PERFIL || dest==MENU_AJUSTES)) {
+                RbHomeAction a={.generation=render_generation,.sequence=render_sequence,.kind=RB_ACTION_MENU,.season=dest};
+                rb_action_offer(&a);
+            }
+            menu_definir_destino(MENU_INICIO);
+        }
         if (home_quer_sair()) { checkpoint("home-requested-exit"); running = 0; break; }
         ponteiro_quadro(now);
         gfx_novo_quadro(); tex_novo_quadro();
