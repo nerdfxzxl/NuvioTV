@@ -11,6 +11,7 @@ on:
       - 'gradle/**'
       - 'native/usenet/**'
       - 'tests/usenet_prebuilts_test.py'
+      - 'tools/reborn/kotlin-preflight.sh'
   workflow_dispatch:
 
 permissions:
@@ -48,6 +49,8 @@ jobs:
           print("Changed XML and Python syntax checked.")
           PY
           python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
+      - name: Compile and test pure Kotlin before Android build
+        run: bash tools/reborn/kotlin-preflight.sh
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
