@@ -16,6 +16,11 @@ import android.os.SystemClock
 import android.widget.EditText
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.nuvio.tv.ui.util.PhoneDpadGestureController
 import com.nuvio.tv.ui.util.phoneTap
 import com.nuvio.tv.ui.util.PhoneNavigationPreferences
@@ -398,6 +403,7 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        applyRebornImmersiveMode()
         isFirstResumeAfterCreate = true
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
 
@@ -662,11 +668,24 @@ open class MainActivity : ComponentActivity() {
                     defaultBringIntoViewSpec
                 }
                 val systemDensity = LocalDensity.current
-                val clampedFontScaleDensity = remember(systemDensity) {
-                    Density(
-                        density = systemDensity.density,
-                        fontScale = systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE)
-                    )
+                val systemConfiguration = LocalConfiguration.current
+                // Legacy uses a 1080-unit reference height (540 Compose dp).
+                val tvPreview = PhoneNavigationPreferences.available(context) &&
+                    systemConfiguration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val windowPixels = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    windowManager.currentWindowMetrics.bounds
+                } else android.graphics.Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+                val referenceDensity = if (tvPreview) windowPixels.height().coerceAtLeast(1) / 540f else systemDensity.density
+                val clampedFontScaleDensity = remember(systemDensity, referenceDensity, tvPreview) {
+                    Density(referenceDensity, if (tvPreview) 1f else systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE))
+                }
+                val referenceConfiguration = remember(systemConfiguration, tvPreview, referenceDensity, windowPixels) {
+                    if (!tvPreview) systemConfiguration else Configuration(systemConfiguration).apply {
+                        screenWidthDp = (windowPixels.width() / referenceDensity).toInt()
+                        screenHeightDp = 540
+                        smallestScreenWidthDp = minOf(screenWidthDp, screenHeightDp)
+                        densityDpi = (referenceDensity * 160f).toInt()
+                    }
                 }
                 val highlighterEnabled = BuildConfig.IS_DEBUG_BUILD && mainUiPrefs.composeHighlighterEnabled
                 com.nuvio.tv.ui.util.RecompositionHighlighterFlag.enabled = highlighterEnabled
@@ -747,6 +766,7 @@ open class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(
                     LocalDensity provides clampedFontScaleDensity,
+                    LocalConfiguration provides referenceConfiguration,
                     LocalBringIntoViewSpec provides bringIntoViewSpec,
                     LocalFastHorizontalNavigationEnabled provides mainUiPrefs.fastHorizontalNavigationEnabled,
                     LocalRecompositionHighlighterEnabled provides highlighterEnabled,
@@ -1410,8 +1430,23 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applyRebornImmersiveMode() {
+        if (!PhoneNavigationPreferences.available(this)) return
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyRebornImmersiveMode()
+    }
+
     override fun onResume() {
         super.onResume()
+        applyRebornImmersiveMode()
         ambientIdleController.dismiss()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = true
         memberAccessRepository.refreshIfStale()
@@ -1766,7 +1801,8 @@ private fun LegacySidebarScaffold(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .offset(y = 28.dp)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.Start
                     ) {

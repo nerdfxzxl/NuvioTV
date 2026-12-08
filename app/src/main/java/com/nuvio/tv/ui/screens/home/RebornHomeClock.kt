@@ -1,28 +1,12 @@
 package com.nuvio.tv.ui.screens.home
 
 import android.text.format.DateFormat
-import com.nuvio.tv.ui.util.phoneTap
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,101 +15,59 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.delay
 import java.util.Date
+import java.util.Locale
 
-/** Resting Dynamic Clock plus the initial Home loading state; no permanent frame loop. */
-@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
+/** Resting Legacy clock chrome. Home expansion actions are intentionally not assigned yet. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun RebornHomeClock(
     loading: Boolean,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
     focusRequester: FocusRequester,
-    catalogCount: Int,
-    latestItem: ContinueWatchingItem?,
-    onContinueWatching: (ContinueWatchingItem) -> Unit,
+    downFocusRequester: FocusRequester?,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    fun currentTime(): String = DateFormat.getTimeFormat(context).format(Date())
+    fun currentTime(): String = DateFormat.getTimeFormat(context).format(Date()).uppercase(Locale.getDefault())
     var time by remember(context) { mutableStateOf(currentTime()) }
+    var focused by remember { mutableStateOf(false) }
     LaunchedEffect(lifecycle, context) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 time = currentTime()
-                val now = System.currentTimeMillis()
-                delay(60_000L - Math.floorMod(now, 60_000L))
+                delay(60_000L - Math.floorMod(System.currentTimeMillis(), 60_000L))
             }
         }
     }
     val pill = RoundedCornerShape(50)
-    val closeRequester = remember { FocusRequester() }
-    var previouslyExpanded by remember { mutableStateOf(false) }
-    BackHandler(enabled = expanded) { onExpandedChange(false) }
-    LaunchedEffect(expanded) {
-        if (expanded) {
-            previouslyExpanded = true
-            withFrameNanos { }
-            runCatching { closeRequester.requestFocus() }
-        } else if (previouslyExpanded) {
-            previouslyExpanded = false
-            withFrameNanos { }
-            runCatching { focusRequester.requestFocus() }
-        }
-    }
-    if (!expanded) {
-        Button(
-            onClick = { onExpandedChange(true) },
-            modifier = modifier.phoneTap { onExpandedChange(true) }.focusRequester(focusRequester).animateContentSize(),
-            colors = ButtonDefaults.colors(
-                containerColor = Color(0xEB202020),
-                contentColor = Color.White
-            )
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                if (loading) {
-                    Box(Modifier.size(6.dp).background(Color(0xFF8BC7FF), pill))
-                    Text("Loading home", style = MaterialTheme.typography.labelMedium)
-                }
-                Text(time, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    } else {
-        Column(
-            modifier = modifier
-                .widthIn(max = 340.dp)
-                .background(Color(0xF51C1C1C), RoundedCornerShape(18.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-                .padding(18.dp)
-                .focusProperties { onExit = { cancelFocusChange() } }
-                .focusGroup(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(time, style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Text(if (loading) "Loading home" else "$catalogCount catalogs loaded",
-                color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
-            val progress = (latestItem as? ContinueWatchingItem.InProgress)?.progress
-            if (progress != null) {
-                Text(progress.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { latestItem?.let(onContinueWatching) }, modifier = Modifier.phoneTap { latestItem?.let(onContinueWatching) }.fillMaxWidth()) {
-                    Text("Continue watching")
-                }
-            }
-            Button(onClick = { onExpandedChange(false) },
-                modifier = Modifier.phoneTap { onExpandedChange(false) }.fillMaxWidth().focusRequester(closeRequester)) { Text("Close") }
-        }
+    Box(
+        modifier = modifier
+            .focusRequester(focusRequester)
+            .focusProperties { if (downFocusRequester != null) down = downFocusRequester }
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .height(26.dp)
+            .background(Color(0x66303030), pill)
+            .border(if (focused) 1.5.dp else 0.8.dp, Color.White.copy(alpha = if (focused) 0.9f else 0.18f), pill)
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(if (loading) "Loading home  ·  $time" else time, color = Color.White, fontSize = 11.sp)
     }
 }

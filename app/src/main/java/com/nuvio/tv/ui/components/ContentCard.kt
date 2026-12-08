@@ -190,8 +190,8 @@ fun ContentCard(
 
             isBackdropExpanded = false
             // Minimum debounce so rapid D-pad scrolling doesn't expand every card.
-            val backdropDelayMs = if (delaySeconds == 0) 370L else delaySeconds * 1000L
-            delay(backdropDelayMs)
+            val backdropDelayMs = if (instantFocusExpansion || delaySeconds == 0) 0L else delaySeconds * 1000L
+            if (backdropDelayMs > 0) delay(backdropDelayMs)
             if (isFocused && effectiveExpandEnabled &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
@@ -213,7 +213,7 @@ fun ContentCard(
         !isFocused && !isBackdropExpanded -> baseCardWidth
         else -> {
             val targetCardWidth = if (isBackdropExpanded) expandedCardWidth else baseCardWidth
-            val width by animateDpAsState(targetValue = targetCardWidth, label = "contentCardWidth")
+            val width by animateDpAsState(targetValue = targetCardWidth, animationSpec = if (instantFocusExpansion) snap() else tween(250), label = "contentCardWidth")
             width
         }
     }
@@ -433,6 +433,7 @@ fun ContentCard(
                         style = cardDepthStyle
                     )
             ) {
+                var artworkReady by remember(imageUrl) { mutableStateOf(false) }
                 val isPlaceholderItem = imageUrl == PLACEHOLDER_IMAGE_URL
                 if (isPlaceholderItem) {
                     Box(
@@ -449,10 +450,19 @@ fun ContentCard(
                         placeholder = backgroundPainter,
                         error = backgroundPainter,
                         fallback = backgroundPainter,
+                        onLoading = { artworkReady = false },
+                        onSuccess = { artworkReady = true },
+                        onError = { artworkReady = false },
                         contentScale = ContentScale.Crop
                     )
                 } else {
                     MonochromePosterPlaceholder(contentDescription = item.name)
+                }
+
+                if (sameArtworkFocusExpansion && !artworkReady && !item.id.startsWith("__placeholder_") && item.name.isNotBlank()) {
+                    Text(item.name, modifier = Modifier.align(Alignment.Center).padding(8.dp),
+                        textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 }
 
                 // Landscape mode: show clearlogo or title overlay on backdrop cards

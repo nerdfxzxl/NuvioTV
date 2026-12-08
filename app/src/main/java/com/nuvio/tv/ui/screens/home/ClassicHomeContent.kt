@@ -86,8 +86,8 @@ private class FocusSnapshot(
     var rowKey: String? = null
 )
 
-private const val CLASSIC_CATALOG_POSTER_SCALE = 1.35f
-private const val CLASSIC_SECONDARY_ROW_POSTER_SCALE = 1.2f
+private const val CLASSIC_CATALOG_POSTER_SCALE = 0.84f
+private const val CLASSIC_SECONDARY_ROW_POSTER_SCALE = 0.84f
 private val CLASSIC_ROW_HEADER_FOCUS_INSET = 85.dp
 private val CLASSIC_IMMERSIVE_FADE_DISTANCE = 180.dp
 
@@ -139,14 +139,14 @@ fun ClassicHomeContent(
         when (uiState.continueWatchingCardStyle) {
             ContinueWatchingCardStyle.POSTER -> if (globalLandscape) classicLandscapeCatalogWidth else classicCatalogPosterCardStyle.width
             ContinueWatchingCardStyle.WIDE -> if (globalLandscape) classicLandscapeCatalogWidth else classicSecondaryPosterCardStyle.width * 2.5f
-            ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogWidth else classicSecondaryPosterCardStyle.width * (16f / 9f)
+            ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogWidth else 209.5.dp
         }
     }
     val classicContinueWatchingImageHeight = remember(classicCatalogPosterCardStyle, classicSecondaryPosterCardStyle, uiState.continueWatchingCardStyle, globalLandscape) {
         when (uiState.continueWatchingCardStyle) {
             ContinueWatchingCardStyle.POSTER -> if (globalLandscape) classicLandscapeCatalogHeight else classicCatalogPosterCardStyle.height
             ContinueWatchingCardStyle.WIDE -> if (globalLandscape) classicLandscapeCatalogHeight else classicSecondaryPosterCardStyle.width * 2.5f * 0.4f
-            ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogHeight else classicSecondaryPosterCardStyle.width
+            ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogHeight else 118.dp
         }
     }
     // Match catalog poster label style so CW poster titles look the same as catalog ones.
@@ -166,7 +166,6 @@ fun ClassicHomeContent(
     val rowStyleStore = remember(context) { RebornRowStyleStore(context.applicationContext) }
     val rowStyleOverrides = remember { mutableStateMapOf<String, RebornRowStyle>() }
     var rowStyleTarget by remember { mutableStateOf<RebornRowStyleTarget?>(null) }
-    var clockExpanded by remember { mutableStateOf(false) }
     val clockFocusRequester = remember { FocusRequester() }
     val cwDefaultMode = when (uiState.continueWatchingCardStyle) {
         ContinueWatchingCardStyle.POSTER -> RebornRowMode.PORTRAIT
@@ -261,7 +260,7 @@ fun ClassicHomeContent(
     val upcomingPendingScrollToStart = remember { mutableIntStateOf(0) }
     val heroVisibleForBack = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
     val heroFocusRequester = remember { FocusRequester() }
-    BackHandler(enabled = rowStyleTarget == null && !clockExpanded && contentHasFocus.value && run {
+    BackHandler(enabled = rowStyleTarget == null && contentHasFocus.value && run {
         val rowKey = activeRowKeyState.value ?: return@run false
         val isCwRow = rowKey == "continue_watching" || rowKey == "upcoming_section"
         val itemIndex = if (isCwRow) cwFocusedIndex.intValue else (rowFocusedItemIndex[rowKey] ?: 0)
@@ -625,7 +624,7 @@ fun ClassicHomeContent(
                 },
             ),
         contentPadding = PaddingValues(top = if (heroVisible) NuvioTheme.spacing.none else NuvioTheme.spacing.xl, bottom = NuvioTheme.spacing.xl),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxl)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (heroVisible) {
             item(key = "hero_carousel", contentType = "hero") {
@@ -1048,13 +1047,9 @@ fun ClassicHomeContent(
     if (rowStyleTarget == null) {
         RebornHomeClock(
             loading = uiState.isLoading,
-            expanded = clockExpanded,
-            onExpandedChange = { clockExpanded = it },
             focusRequester = clockFocusRequester,
-            catalogCount = uiState.catalogRows.count { it.items.isNotEmpty() },
-            latestItem = uiState.continueWatchingItems.firstOrNull { it is ContinueWatchingItem.InProgress },
-            onContinueWatching = { item -> clockExpanded = false; onContinueWatchingClick(item) },
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 24.dp)
+            downFocusRequester = heroFocusRequester.takeIf { heroVisible },
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 26.dp)
         )
     }
     rowStyleTarget?.let { target ->
