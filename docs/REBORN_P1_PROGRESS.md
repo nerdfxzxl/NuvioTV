@@ -14,3 +14,5 @@ Base: 86c3679f463bd4f9db49ace3cf28c7f1ef2dcbef (successful signed P0.1 build #2,
 - Recreate Legacy hero, multi-catalog selection, loop six titles, poster expansion, per-row style and sizes, dynamic clock, Back/focus behavior and AMOLED background. Do not mark design complete before comparison.
 - Extend regression tests, run signed ARM32/ARM64 workflow once implementation is ready, then physical phone/TV acceptance. No APK requested for this partial checkpoint.
 - Previous Copilot smoke test issue #1 reported insufficient GitHub AI credits; do not spend on additional credits without user authorization.
+
+Gesture recognizer extracted for deterministic JVM tests (seven test cases: directions, tap, hold, cancel, movement, and timeout). Source-only CI requested; compilation and tests are not yet verified.
