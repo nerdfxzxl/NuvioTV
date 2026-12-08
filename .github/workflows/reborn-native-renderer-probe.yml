@@ -106,8 +106,7 @@ jobs:
           for sym in home_iniciar home_evento home_atualizar home_desenhar cat_definir_tudo reborn_legacy_home_api Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeViewport; do
             grep -E "[[:space:]]${sym}$" "$RUNNER_TEMP/symbols.txt"
           done
-          grep -E '[[:space:]]reborn_fixture_main
- "$RUNNER_TEMP/symbols.txt"
+          grep -E '[[:space:]]reborn_fixture_main$' "$RUNNER_TEMP/symbols.txt"
           echo "Original native Home linked for $ABI" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: gradle/actions/setup-gradle@v6
@@ -127,11 +126,26 @@ jobs:
             cp "${found[0]}" "$root/libs/$ABI/"
           done
           bash tools/reborn/native-integration/stage-fixture.sh legacy-reference "$root/assets"
+          mkdir -p "$root/java"
+          cp -a "$HOME/.cache/reborn-native/sources/SDL2-2.30.9/android-project/app/src/main/java/org" "$root/java/"
+          # Legacy uses a larger native main thread stack. Patch only this private copy.
+          python3 - "$root/java/org/libsdl/app/SDLActivity.java" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old = 'new Thread(new SDLMain(), "SDLThread")'
+          assert s.count(old) == 1, 'SDL thread constructor changed'
+          p.write_text(s.replace(old, 'new Thread(null, new SDLMain(), "SDLThread", 16L * 1024 * 1024)'))
+          PY
           bash gradlew -p tools/reborn/native-integration/fixture --console=plain --no-daemon \
-            -PfixtureAbi="$ABI" \
-            -PsdlJava="$HOME/.cache/reborn-native/sources/SDL2-2.30.9/android-project/app/src/main/java" \
+            -PfixtureAbi="$ABI" -PsdlJava="$root/java" \
             -PfixtureAssets="$root/assets" -PfixtureLibs="$root/libs" assembleDebug
-          apk=tools/reborn/native-integration/fixture/build/outputs/apk/debug/fixture-debug.apk
+          mapfile -t apks < <(find tools/reborn/native-integration/fixture/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" = 1
+          mkdir -p "$root/output"
+          apk="$root/output/native-home-fixture.apk"
+          cp "${apks[0]}" "$apk"
           test -s "$apk"
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           "$sdk/build-tools/35.0.0/apksigner" verify "$apk"
@@ -141,6 +155,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: native-home-offline-fixture-${{ matrix.abi }}
-          path: tools/reborn/native-integration/fixture/build/outputs/apk/debug/fixture-debug.apk
+          path: ${{ runner.temp }}/native-fixture/output/native-home-fixture.apk
           if-no-files-found: error
           retention-days: 7

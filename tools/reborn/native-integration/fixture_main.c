@@ -36,13 +36,14 @@ static void seed_catalog(const char *art) {
     static const char *titles[] = {"Continue Watching", "Popular Movies", "Popular Series", "Top 10 Movies"};
     memset(items, 0, sizeof items);
     memset(rows, 0, sizeof rows);
+    int total = 0;
     for (int r = 0; r < ROWS; ++r) {
         CatFileira *row = &rows[r];
         snprintf(row->chave, sizeof row->chave, "%s", keys[r]);
         snprintf(row->titulo, sizeof row->titulo, "%s", titles[r]);
         snprintf(row->tipo, sizeof row->tipo, "%s", r == 0 || r == 2 ? "series" : "movie");
         snprintf(row->catId, sizeof row->catId, "%s", keys[r]);
-        row->ini = r * ITEMS;
+        row->ini = total;
         row->n = r == 0 ? 6 : ITEMS;
         for (int c = 0; c < row->n; ++c) {
             int i = row->ini + c, a = i % 12;
@@ -64,8 +65,9 @@ static void seed_catalog(const char *art) {
                 it->restanteMin = 40 - c * 3;
             }
         }
+        total += row->n;
     }
-    reborn_legacy_home_api.publish_catalog(items, ROWS * ITEMS, rows, ROWS);
+    reborn_legacy_home_api.publish_catalog(items, total, rows, ROWS);
 }
 
 static void deliver(const SDL_Event *e) {
@@ -106,6 +108,7 @@ static int resize(SDL_Window *window, int *w, int *h) {
 
 __attribute__((visibility("default")))
 int reborn_fixture_main(int argc, char **argv) {
+    running = 1;
     if (argc != 3) { LOG("Expected resource and sandbox paths; argc=%d", argc); return 1; }
     const char *resources = argv[1], *data = argv[2];
     char art[512], cache[512];
