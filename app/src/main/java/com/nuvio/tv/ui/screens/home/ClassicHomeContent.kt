@@ -4,6 +4,8 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableStateMapOf
 import com.nuvio.tv.LocalContentFocusRequester
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
@@ -157,6 +159,10 @@ fun ClassicHomeContent(
     val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val rowStyleStore = remember(context) { RebornRowStyleStore(context.applicationContext) }
+    val rowStyleOverrides = remember { mutableStateMapOf<String, RebornRowStyle>() }
+    var rowStyleTarget by remember { mutableStateOf<RebornRowStyleTarget?>(null) }
     val columnListState = rememberLazyListState(
         initialFirstVisibleItemIndex = focusState.verticalScrollIndex,
         initialFirstVisibleItemScrollOffset = focusState.verticalScrollOffset,
@@ -244,7 +250,7 @@ fun ClassicHomeContent(
     val upcomingPendingScrollToStart = remember { mutableIntStateOf(0) }
     val heroVisibleForBack = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
     val heroFocusRequester = remember { FocusRequester() }
-    BackHandler(enabled = contentHasFocus.value && run {
+    BackHandler(enabled = rowStyleTarget == null && contentHasFocus.value && run {
         val rowKey = activeRowKeyState.value ?: return@run false
         val isCwRow = rowKey == "continue_watching" || rowKey == "upcoming_section"
         val itemIndex = if (isCwRow) cwFocusedIndex.intValue else (rowFocusedItemIndex[rowKey] ?: 0)
@@ -864,9 +870,19 @@ fun ClassicHomeContent(
                     }
                     val rowFocusRequester = rowFocusRequesters.getOrPut(catalogKey) { FocusRequester() }
 
+                    val storedRowStyle = remember(catalogKey, rowStyleStore) { rowStyleStore.read(catalogKey) }
+                    val rowStyle = rowStyleOverrides[catalogKey] ?: storedRowStyle
+                    val rowScale = rowStyle.scale
+                    val sizedPosterStyle = remember(classicCatalogPosterCardStyle, rowScale) {
+                        classicCatalogPosterCardStyle.copy(
+                            width = classicCatalogPosterCardStyle.width * rowScale,
+                            height = classicCatalogPosterCardStyle.height * rowScale
+                        )
+                    }
+                    CompositionLocalProvider(LocalLandscapePosterMode provides (rowStyle.mode == RebornRowMode.LANDSCAPE)) {
                     CatalogRowSection(
                         catalogRow = catalogRow,
-                        posterCardStyle = classicCatalogPosterCardStyle,
+                        posterCardStyle = sizedPosterStyle,
                         sameArtworkFocusExpansion = true,
                         showPosterLabels = uiState.posterLabelsEnabled,
                         showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
@@ -882,7 +898,9 @@ fun ClassicHomeContent(
                         onRequestTrailerPreview = onRequestTrailerPreview,
                         onItemFocus = handleMetaFocus,
                         isItemWatched = isCatalogItemWatched,
-                        onItemLongPress = onCatalogItemLongPress,
+                        onItemLongPress = { item, addonBaseUrl ->
+                            rowStyleTarget = RebornRowStyleTarget(catalogKey, catalogRow.catalogName, item, addonBaseUrl)
+                        },
                         seeAllLabel = catalogSeeAllLabel,
                         onItemClick = { id, type, addonBaseUrl ->
                             onNavigateToDetail(id, type, addonBaseUrl)
@@ -911,6 +929,7 @@ fun ClassicHomeContent(
                             }
                         }
                     )
+                    }
                 }
 
                 is HomeRow.CollectionRow -> {
@@ -955,6 +974,29 @@ fun ClassicHomeContent(
                 is HomeRow.PlaceholderCatalog -> { }
             }
         }
+    }
+    rowStyleTarget?.let { target ->
+        val style = rowStyleOverrides[target.key] ?: remember(target.key) { rowStyleStore.read(target.key) }
+        RebornRowStylePanel(
+            target = target,
+            style = style,
+            onChange = { updated ->
+                rowStyleOverrides[target.key] = updated
+                rowStyleStore.write(target.key, updated)
+            },
+            onDismiss = {
+                rowStyleTarget = null
+                scope.launch {
+                    withFrameNanos { }
+                    rowFocusRequesters[target.key]?.let { runCatching { it.requestFocus(FocusDirection.Enter) } }
+                }
+            },
+            onPosterActions = {
+                rowStyleTarget = null
+                onCatalogItemLongPress(target.item, target.addonBaseUrl)
+            },
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
     }
     }
     } // CompositionLocalProvider

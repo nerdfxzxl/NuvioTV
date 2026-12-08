@@ -117,7 +117,11 @@ fun ContentCard(
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
     val globalLandscape = LocalLandscapePosterMode.current
-    val effectivePosterShape = if (globalLandscape) PosterShape.LANDSCAPE else item.posterShape
+    val effectivePosterShape = when {
+        globalLandscape -> PosterShape.LANDSCAPE
+        sameArtworkFocusExpansion -> PosterShape.POSTER
+        else -> item.posterShape
+    }
     val baseCardWidth = when (effectivePosterShape) {
         PosterShape.POSTER -> posterCardStyle.width
         PosterShape.LANDSCAPE -> posterCardStyle.height

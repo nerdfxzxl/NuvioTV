@@ -43,4 +43,9 @@ fun main() {
     RebornHeroSelectionCases.retainsSurvivingOrderWithoutDuplicates()
     RebornHeroSelectionCases.handlesEmptyInput()
     println("All six hero selection preflight tests passed.")
+    RebornRowStyleCases.sizePerStyle()
+    RebornRowStyleCases.persistRoundTrip()
+    RebornRowStyleCases.clampAndRecover()
+    RebornRowStyleCases.acceleration()
+    println("All four row style preflight tests passed.")
 }

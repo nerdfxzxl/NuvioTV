@@ -6,5 +6,5 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 main=app/src/main/java/com/nuvio/tv/ui/screens/home
 tests=app/src/test/java/com/nuvio/tv/ui/screens/home
-kotlinc "$main/RebornHeroSelection.kt" "$tests/RebornHeroSelectionCases.kt" -include-runtime -d "$tmp/hero.jar"
+kotlinc "$main/RebornHeroSelection.kt" "$tests/RebornHeroSelectionCases.kt" "$main/RebornRowStyle.kt" "$tests/RebornRowStyleCases.kt" -include-runtime -d "$tmp/hero.jar"
 java -jar "$tmp/hero.jar"
