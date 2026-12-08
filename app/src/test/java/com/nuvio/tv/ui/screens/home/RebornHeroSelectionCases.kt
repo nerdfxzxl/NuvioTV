@@ -47,5 +47,6 @@ fun main() {
     RebornRowStyleCases.persistRoundTrip()
     RebornRowStyleCases.clampAndRecover()
     RebornRowStyleCases.acceleration()
-    println("All four row style preflight tests passed.")
+    RebornRowStyleCases.expansionPreferences()
+    println("All five row style preflight tests passed.")
 }

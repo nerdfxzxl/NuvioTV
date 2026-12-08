@@ -5,6 +5,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -79,6 +80,7 @@ fun LightweightCard(
     focusedGlow: Glow = Glow.None,
     focusedScale: Float = 1f,
     onTouchLongPress: (() -> Unit)? = null,
+    instantFocusScale: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -90,7 +92,7 @@ fun LightweightCard(
     )
     val scale = animateFloatAsState(
         targetValue = if (focused && !pressed) focusedScale else 1f,
-        animationSpec = tween(
+        animationSpec = if (instantFocusScale) snap() else tween(
             durationMillis = if (focused && !pressed) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS,
             easing = SCALE_EASING
         ),

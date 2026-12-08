@@ -7,6 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,8 +31,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -57,7 +63,7 @@ internal data class RebornRowStyleTarget(
     val addonBaseUrl: String
 )
 
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 internal fun RebornRowStylePanel(
     target: RebornRowStyleTarget,
@@ -82,6 +88,9 @@ internal fun RebornRowStylePanel(
                 .fillMaxWidth()
                 .background(Color(0xFF141414), RoundedCornerShape(18.dp))
                 .padding(20.dp)
+                .verticalScroll(rememberScrollState())
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup()
                 .onPreviewKeyEvent { event ->
                     val native = event.nativeKeyEvent
                     val select = native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
@@ -111,6 +120,14 @@ internal fun RebornRowStylePanel(
             }
             Text("Size  ${style.size}%", style = MaterialTheme.typography.titleMedium)
             RebornRowSizeSlider(style.size, onValue = { onChange(style.withSize(it)) })
+            Button(
+                onClick = { onChange(style.copy(pushNeighbors = !style.pushNeighbors)) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Push neighbors: " + if (style.pushNeighbors) "On" else "Off") }
+            Button(
+                onClick = { onChange(style.copy(instantExpansion = !style.instantExpansion)) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Instant enlargement: " + if (style.instantExpansion) "On" else "Off") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onChange(style.withSize(100)) }) { Text("Reset") }
                 Button(onClick = onDismiss) { Text("Done") }
@@ -151,6 +168,19 @@ private fun RebornRowSizeSlider(value: Int, onValue: (Int) -> Unit) {
                     val amount = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     currentOnValue((min + amount * (max - min)).toInt())
                 }
+            }
+            .pointerInput(Unit) {
+                fun adjust(x: Float) {
+                    val amount = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    currentOnValue((min + amount * (max - min)).toInt())
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = { adjust(it.x) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        adjust(change.position.x)
+                    }
+                )
             }
             .focusable()
             .border(1.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(8.dp))

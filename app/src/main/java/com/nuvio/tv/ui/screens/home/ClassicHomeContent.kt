@@ -886,6 +886,8 @@ fun ClassicHomeContent(
                         catalogRow = catalogRow,
                         posterCardStyle = sizedPosterStyle,
                         sameArtworkFocusExpansion = true,
+                        pushFocusNeighbors = rowStyle.pushNeighbors,
+                        instantFocusExpansion = rowStyle.instantExpansion,
                         showPosterLabels = uiState.posterLabelsEnabled,
                         showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                         showAddonName = uiState.catalogAddonNameEnabled,

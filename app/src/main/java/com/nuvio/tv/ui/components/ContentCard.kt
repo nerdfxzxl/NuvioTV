@@ -112,7 +112,9 @@ fun ContentCard(
     expandedUpFocusRequester: FocusRequester? = null,
     onLongPress: (() -> Unit)? = null,
     onClick: () -> Unit = {},
-    sameArtworkFocusExpansion: Boolean = false
+    sameArtworkFocusExpansion: Boolean = false,
+    pushFocusNeighbors: Boolean = false,
+    instantFocusExpansion: Boolean = false
 ) {
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
@@ -157,6 +159,20 @@ fun ContentCard(
     val lastFocusedRef = remember { booleanArrayOf(false) }
 
     val isPlaceholderItem = item.poster == PLACEHOLDER_IMAGE_URL
+    val enlargePoster = sameArtworkExpansion && focusedPosterBackdropExpandEnabled && !isPlaceholderItem
+    // Reserve space only when explicitly requested. The original artwork is still measured
+    // at its base dimensions and enlarged by the graphics layer, not a larger image request.
+    val neighborPadding = if (enlargePoster && pushFocusNeighbors) {
+        val target = if (isFocused) baseCardWidth * 0.06f else 0.dp
+        if (instantFocusExpansion) target else {
+            val padding by animateDpAsState(
+                targetValue = target,
+                animationSpec = tween(durationMillis = if (isFocused) 300 else 150),
+                label = "posterNeighborSpacing"
+            )
+            padding
+        }
+    } else 0.dp
 
     if (effectiveExpandEnabled && !isPlaceholderItem) {
         LaunchedEffect(
@@ -240,6 +256,7 @@ fun ContentCard(
     Column(
         horizontalAlignment = Alignment.Start,
         modifier = modifier
+            .padding(horizontal = neighborPadding)
             .width(animatedCardWidth)
             .zIndex(if (sameArtworkExpansion && isFocused) 1f else 0f)
             .recompositionHighlighter()
@@ -401,9 +418,8 @@ fun ContentCard(
                 border = NuvioTheme.focusRing.border(posterCardStyle.focusedBorderWidth),
                 shape = cardShape
             ),
-            focusedScale = if (sameArtworkExpansion && focusedPosterBackdropExpandEnabled && !isPlaceholderItem) {
-                1.12f
-            } else posterCardStyle.focusedScale
+            focusedScale = if (enlargePoster) 1.12f else posterCardStyle.focusedScale,
+            instantFocusScale = enlargePoster && instantFocusExpansion
         ) {
             Box(
                 modifier = Modifier

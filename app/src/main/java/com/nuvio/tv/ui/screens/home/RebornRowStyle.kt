@@ -6,7 +6,9 @@ internal data class RebornRowStyle(
     val mode: RebornRowMode = RebornRowMode.PORTRAIT,
     val portrait: Int = 100,
     val landscape: Int = 100,
-    val large: Int = 100
+    val large: Int = 100,
+    val pushNeighbors: Boolean = false,
+    val instantExpansion: Boolean = false
 ) {
     val size: Int get() = when (mode) {
         RebornRowMode.PORTRAIT -> portrait
@@ -24,17 +26,18 @@ internal data class RebornRowStyle(
         }
     }
 
-    fun encode(): String = listOf(mode.name, portrait, landscape, large).joinToString("|")
+    fun encode(): String = listOf(mode.name, portrait, landscape, large, pushNeighbors, instantExpansion).joinToString("|")
 
     companion object {
         const val MIN_SIZE = 75
         const val MAX_SIZE = 130
         fun decode(raw: String?): RebornRowStyle {
             val parts = raw?.split('|') ?: return RebornRowStyle()
-            if (parts.size != 4) return RebornRowStyle()
+            if (parts.size != 4 && parts.size != 6) return RebornRowStyle()
             val mode = RebornRowMode.entries.firstOrNull { it.name == parts[0] } ?: RebornRowMode.PORTRAIT
             fun size(index: Int) = (parts[index].toIntOrNull() ?: 100).coerceIn(MIN_SIZE, MAX_SIZE)
-            return RebornRowStyle(mode, size(1), size(2), size(3))
+            return RebornRowStyle(mode, size(1), size(2), size(3),
+                parts.getOrNull(4) == "true", parts.getOrNull(5) == "true")
         }
         fun step(repeatCount: Int): Int = when {
             repeatCount >= 12 -> 5

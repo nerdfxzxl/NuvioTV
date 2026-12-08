@@ -122,7 +122,9 @@ fun CatalogRowSection(
     entryFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,
     listState: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex),
-    sameArtworkFocusExpansion: Boolean = false
+    sameArtworkFocusExpansion: Boolean = false,
+    pushFocusNeighbors: Boolean = false,
+    instantFocusExpansion: Boolean = false
 ) {
     val catalogRowKey = remember(catalogRow) { catalogRow.stableKey() }
     val rowItemIdentities = remember(catalogRow.items) { catalogRow.stableItemKeys() }
@@ -431,6 +433,8 @@ fun CatalogRowSection(
                     item = item,
                     posterCardStyle = posterCardStyle,
                     sameArtworkFocusExpansion = sameArtworkFocusExpansion,
+                    pushFocusNeighbors = pushFocusNeighbors,
+                    instantFocusExpansion = instantFocusExpansion,
                     showLabels = showPosterLabels,
                     showImdbRatings = showImdbRatings,
                     placeholderShimmerOffsetState = placeholderShimmerOffsetState,

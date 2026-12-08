@@ -18,6 +18,13 @@ internal object RebornRowStyleCases {
         check(RebornRowStyle.decode("LANDSCAPE|999|-2|abc").size == 75)
         check(RebornRowStyle.decode("bad") == RebornRowStyle())
     }
+    fun expansionPreferences() {
+        val previous = RebornRowStyle.decode("PORTRAIT|110|90|120")
+        check(!previous.pushNeighbors && !previous.instantExpansion)
+        val updated = previous.copy(pushNeighbors = true, instantExpansion = true)
+        check(RebornRowStyle.decode(updated.encode()) == updated)
+        check(updated.withSize(115).pushNeighbors && updated.withSize(115).instantExpansion)
+    }
     fun acceleration() {
         check(RebornRowStyle.step(0) == 1)
         check(RebornRowStyle.step(6) == 3)
