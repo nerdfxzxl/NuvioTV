@@ -11,11 +11,12 @@ on:
       - 'gradle/**'
       - 'native/usenet/**'
       - 'tests/usenet_prebuilts_test.py'
-      - 'tools/reborn/kotlin-preflight.sh'
+      - 'tools/reborn/**'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: reborn-p1-source-check-${{ github.ref }}
@@ -49,6 +50,7 @@ jobs:
           print("Changed XML and Python syntax checked.")
           PY
           python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
+          python3 tools/reborn/test_select_tests.py
       - name: Compile and test pure Kotlin before Android build
         run: bash tools/reborn/kotlin-preflight.sh
       - uses: actions/setup-java@v5
@@ -73,5 +75,20 @@ jobs:
       - name: Compile and run targeted JVM regressions (no APK)
         env:
           CI_USE_DEBUG_SIGNING: 'true'
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --tests '*RebornHeroSelectionTest' --build-cache --no-configuration-cache --stacktrace
+          set -euo pipefail
+          baseline=""
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            baseline="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/reborn-p1-source-check.yml/runs" -f branch="$GITHUB_REF_NAME" -f status=success -f per_page=1 --jq '.workflow_runs[0].head_sha // empty' || true)"
+            if [[ -n "$baseline" ]] && ! git cat-file -e "$baseline^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$baseline" || baseline=""
+            fi
+          fi
+          filters="$(python3 tools/reborn/select-tests.py "$baseline")"
+          args=()
+          while IFS= read -r filter; do
+            [[ -z "$filter" ]] || args+=(--tests "$filter")
+          done <<< "$filters"
+          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest "${args[@]}" --build-cache --no-configuration-cache --stacktrace
