@@ -45,12 +45,12 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 internal class RebornRowStyleStore(context: Context) {
     private val prefs = context.getSharedPreferences("reborn_classic_row_styles", Context.MODE_PRIVATE)
     fun read(key: String): RebornRowStyle = RebornRowStyle.decode(prefs.getString(key, null))
+    fun readOverride(key: String): RebornRowStyle? = if (prefs.contains(key)) read(key) else null
     fun write(key: String, value: RebornRowStyle) {
         prefs.edit().putString(key, value.encode()).apply()
     }
@@ -59,8 +59,10 @@ internal class RebornRowStyleStore(context: Context) {
 internal data class RebornRowStyleTarget(
     val key: String,
     val title: String,
-    val item: MetaPreview,
-    val addonBaseUrl: String
+    val initialStyle: RebornRowStyle = RebornRowStyle(),
+    val supportsPosterExpansion: Boolean = false,
+    val actions: (() -> Unit)? = null,
+    val actionsLabel: String = "Poster actions"
 )
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
@@ -70,7 +72,7 @@ internal fun RebornRowStylePanel(
     style: RebornRowStyle,
     onChange: (RebornRowStyle) -> Unit,
     onDismiss: () -> Unit,
-    onPosterActions: () -> Unit,
+    onPosterActions: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val first = remember { FocusRequester() }
@@ -120,6 +122,7 @@ internal fun RebornRowStylePanel(
             }
             Text("Size  ${style.size}%", style = MaterialTheme.typography.titleMedium)
             RebornRowSizeSlider(style.size, onValue = { onChange(style.withSize(it)) })
+            if (target.supportsPosterExpansion) {
             Button(
                 onClick = { onChange(style.copy(pushNeighbors = !style.pushNeighbors)) },
                 modifier = Modifier.fillMaxWidth()
@@ -128,11 +131,14 @@ internal fun RebornRowStylePanel(
                 onClick = { onChange(style.copy(instantExpansion = !style.instantExpansion)) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Instant enlargement: " + if (style.instantExpansion) "On" else "Off") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onChange(style.withSize(100)) }) { Text("Reset") }
                 Button(onClick = onDismiss) { Text("Done") }
             }
-            Button(onClick = onPosterActions, modifier = Modifier.fillMaxWidth()) { Text("Poster actions") }
+            if (onPosterActions != null) {
+                Button(onClick = onPosterActions, modifier = Modifier.fillMaxWidth()) { Text(target.actionsLabel) }
+            }
         }
     }
 }

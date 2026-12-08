@@ -1,6 +1,19 @@
 package com.nuvio.tv.ui.screens.home
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,9 +44,16 @@ import kotlinx.coroutines.delay
 import java.util.Date
 
 /** Resting Dynamic Clock plus the initial Home loading state; no permanent frame loop. */
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 internal fun RebornHomeClock(
     loading: Boolean,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    focusRequester: FocusRequester,
+    catalogCount: Int,
+    latestItem: ContinueWatchingItem?,
+    onContinueWatching: (ContinueWatchingItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -50,19 +70,61 @@ internal fun RebornHomeClock(
         }
     }
     val pill = RoundedCornerShape(50)
-    Row(
-        modifier = modifier
-            .background(Color(0xEB202020), pill)
-            .border(1.dp, Color.White.copy(alpha = 0.10f), pill)
-            .animateContentSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        if (loading) {
-            Box(Modifier.size(6.dp).background(Color(0xFF8BC7FF), RoundedCornerShape(50)))
-            Text("Loading home", style = MaterialTheme.typography.labelMedium, color = Color.LightGray)
+    val closeRequester = remember { FocusRequester() }
+    var previouslyExpanded by remember { mutableStateOf(false) }
+    BackHandler(enabled = expanded) { onExpandedChange(false) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            previouslyExpanded = true
+            withFrameNanos { }
+            runCatching { closeRequester.requestFocus() }
+        } else if (previouslyExpanded) {
+            previouslyExpanded = false
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
         }
-        Text(time, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+    }
+    if (!expanded) {
+        Button(
+            onClick = { onExpandedChange(true) },
+            modifier = modifier.focusRequester(focusRequester).animateContentSize(),
+            colors = ButtonDefaults.colors(
+                containerColor = Color(0xEB202020),
+                contentColor = Color.White
+            )
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (loading) {
+                    Box(Modifier.size(6.dp).background(Color(0xFF8BC7FF), pill))
+                    Text("Loading home", style = MaterialTheme.typography.labelMedium)
+                }
+                Text(time, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .widthIn(max = 340.dp)
+                .background(Color(0xF51C1C1C), RoundedCornerShape(18.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                .padding(18.dp)
+                .focusProperties { onExit = { cancelFocusChange() } }
+                .focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(time, style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(if (loading) "Loading home" else "$catalogCount catalogs loaded",
+                color = Color.LightGray, style = MaterialTheme.typography.bodyMedium)
+            val progress = (latestItem as? ContinueWatchingItem.InProgress)?.progress
+            if (progress != null) {
+                Text(progress.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { latestItem?.let(onContinueWatching) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Continue watching")
+                }
+            }
+            Button(onClick = { onExpandedChange(false) },
+                modifier = Modifier.fillMaxWidth().focusRequester(closeRequester)) { Text("Close") }
+        }
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -156,7 +157,8 @@ fun ContinueWatchingSection(
     imageHeight: Dp = 162.dp,
     cardStyle: ContinueWatchingCardStyle = ContinueWatchingCardStyle.CARD,
     cornerRadius: Dp = NuvioTheme.radii.md,
-    posterTitleOverride: TextStyle? = null
+    posterTitleOverride: TextStyle? = null,
+    onCustomizeRow: (((() -> Unit)) -> Unit)? = null
 ) {
     if (items.isEmpty()) return
 
@@ -164,6 +166,8 @@ fun ContinueWatchingSection(
     var lastRequestedFocusIndex by remember { mutableIntStateOf(-1) }
     var pendingFocusIndex by remember { mutableStateOf<Int?>(null) }
     var optionsItem by remember { mutableStateOf<ContinueWatchingItem?>(null) }
+    val latestCustomize by rememberUpdatedState(onCustomizeRow)
+    val latestItemClick by rememberUpdatedState(onItemClick)
 
     // Restore focus to specific item if requested
     LaunchedEffect(focusedItemIndex) {
@@ -258,8 +262,14 @@ fun ContinueWatchingSection(
             ) { index, progress ->
                 val requester = focusRequesters.getOrPut(index) { FocusRequester() }
                 val focusModifier = Modifier.focusRequester(requester)
-                val stableOnClick = remember(progress) { { onItemClick(progress) } }
-                val stableOnLongPress = remember(progress) { { optionsItem = progress } }
+                val stableOnClick = remember(progress) { { latestItemClick(progress) } }
+                val stableOnLongPress = remember(progress) {
+                    {
+                        val customize = latestCustomize
+                        if (customize != null) customize { optionsItem = progress }
+                        else optionsItem = progress
+                    }
+                }
                 var isCardFocused by remember { mutableStateOf(false) }
 
                     ContinueWatchingCard(
@@ -645,6 +655,7 @@ fun ContinueWatchingCard(
     val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
 
     LightweightCard(
+        onTouchLongPress = onLongPress,
         onClick = {
             if (longPressTriggered) {
                 longPressTriggered = false
