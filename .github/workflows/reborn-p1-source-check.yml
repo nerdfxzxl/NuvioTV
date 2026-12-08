@@ -71,4 +71,4 @@ jobs:
         env:
           CI_USE_DEBUG_SIGNING: 'true'
         run: |
-          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --build-cache --no-configuration-cache --stacktrace
+          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --tests '*RebornHeroSelectionTest' --build-cache --no-configuration-cache --stacktrace

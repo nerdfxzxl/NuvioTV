@@ -639,6 +639,25 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             )
         }
         fun slotShuffled(rows: List<CatalogRow>, filter: (MetaPreview) -> Boolean, currentOrder: List<String>): List<MetaPreview> {
+            if (currentLayout == HomeLayout.CLASSIC) {
+                val candidates = rows.map { row ->
+                    val byId = row.items.filter(filter).associateBy { it.id }
+                    val previous = currentOrder.mapNotNull { byId[it] }
+                    val previousIds = previous.mapTo(hashSetOf()) { it.id }
+                    previous + byId.values.filter { it.id !in previousIds }.sortedWith(
+                        compareBy<MetaPreview> { item ->
+                            val key = stableHeroSortKey(row, item) xor rebornHeroSeed
+                            val mixed = (key xor (key ushr 16)) * 0x45d9f3b
+                            mixed xor (mixed ushr 16)
+                        }.thenBy { it.id }
+                    )
+                }
+                return selectRebornHeroItems(
+                    catalogs = candidates.shuffled(kotlin.random.Random(rebornHeroSeed)),
+                    identity = { it.id },
+                    previousOrder = currentOrder
+                )
+            }
             val totalCatalogs = rows.size.coerceAtLeast(1)
             val baseSlot = 7 / totalCatalogs
             val remainder = 7 % totalCatalogs

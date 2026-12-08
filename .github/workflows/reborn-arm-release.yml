@@ -77,7 +77,7 @@ jobs:
           python3 native/usenet/scripts/check_prebuilts.py
       - name: Run upstream and Reborn regression suite before packaging
         run: |
-          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --build-cache --no-configuration-cache --stacktrace
+          ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*PhoneDpadGestureRecognizerTest' --tests '*ModernHomePlaceholderShimmerTest' --tests '*ModernHomeIdentityRelocationTest' --tests '*RebornHeroSelectionTest' --build-cache --no-configuration-cache --stacktrace
       - name: Assemble optimized ARM APKs only after tests pass
         run: ./gradlew -PrebornBuild=true :app:assembleFullRelease --build-cache --no-configuration-cache --stacktrace
       - name: Verify package identities, signatures, ABIs and size

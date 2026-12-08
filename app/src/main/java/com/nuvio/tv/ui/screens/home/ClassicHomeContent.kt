@@ -3,6 +3,7 @@ package com.nuvio.tv.ui.screens.home
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalConfiguration
 import com.nuvio.tv.LocalContentFocusRequester
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
@@ -241,15 +242,28 @@ fun ClassicHomeContent(
     val activeRowKeyState = remember { mutableStateOf<String?>(null) }
     val cwPendingScrollToStart = remember { mutableIntStateOf(0) }
     val upcomingPendingScrollToStart = remember { mutableIntStateOf(0) }
+    val heroVisibleForBack = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
+    val heroFocusRequester = remember { FocusRequester() }
     BackHandler(enabled = contentHasFocus.value && run {
         val rowKey = activeRowKeyState.value ?: return@run false
         val isCwRow = rowKey == "continue_watching" || rowKey == "upcoming_section"
         val itemIndex = if (isCwRow) cwFocusedIndex.intValue else (rowFocusedItemIndex[rowKey] ?: 0)
-        itemIndex > 0
+        itemIndex > 0 || heroVisibleForBack
     }) {
         val rowKey = activeRowKeyState.value ?: return@BackHandler
         val isCw = rowKey == "continue_watching"
         val isUpcoming = rowKey == "upcoming_section"
+        val itemIndex = if (isCw || isUpcoming) cwFocusedIndex.intValue else (rowFocusedItemIndex[rowKey] ?: 0)
+        if (itemIndex <= 0 && heroVisibleForBack) {
+            scope.launch {
+                columnListState.scrollToItem(0, 0)
+                repeat(8) {
+                    withFrameNanos { }
+                    if (runCatching { heroFocusRequester.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return@launch
+                }
+            }
+            return@BackHandler
+        }
         if (isCw || isUpcoming) {
             cwFocusedIndex.intValue = 0
             currentFocusSnapshot.itemIndex = 0
@@ -266,7 +280,6 @@ fun ClassicHomeContent(
     }
 
     var restoringFocus by remember { mutableStateOf(focusState.hasSavedFocus) }
-    val heroFocusRequester = remember { FocusRequester() }
     val shouldRequestInitialFocus = remember(focusState) {
         !focusState.hasSavedFocus &&
             focusState.verticalScrollIndex == 0 &&
@@ -326,7 +339,7 @@ fun ClassicHomeContent(
         columnListState.scrollToItem(0)
         repeat(8) {
             withFrameNanos { }
-            val focused = runCatching { heroFocusRequester.requestFocus(); true }
+            val focused = runCatching { heroFocusRequester.requestFocus(FocusDirection.Enter) }
                 .getOrDefault(false)
             if (focused) return@LaunchedEffect
         }
@@ -339,7 +352,7 @@ fun ClassicHomeContent(
         columnListState.scrollToItem(0)
         repeat(8) {
             withFrameNanos { }
-            val focused = runCatching { heroFocusRequester.requestFocus(); true }
+            val focused = runCatching { heroFocusRequester.requestFocus(FocusDirection.Enter) }
                 .getOrDefault(false)
             if (focused) {
                 restoringFocus = false
@@ -429,6 +442,8 @@ fun ClassicHomeContent(
     // Lazy catalog loading: trigger load when rows approach visibility
     val latestOnRequestLazyCatalogLoad = rememberUpdatedState(onRequestLazyCatalogLoad)
     val latestVisibleHomeRows = rememberUpdatedState(visibleHomeRows)
+    val latestHeroOffset = rememberUpdatedState(if (heroVisible) 1 else 0)
+    val latestCwOffset = rememberUpdatedState((if (uiState.continueWatchingEnabled && uiState.continueWatchingItems.isNotEmpty()) 1 else 0) + (if (uiState.continueWatchingEnabled && uiState.upcomingItems.isNotEmpty()) 1 else 0))
     LaunchedEffect(columnListState) {
         val prefetchAhead = 1
         snapshotFlow {
@@ -443,9 +458,7 @@ fun ClassicHomeContent(
             delay(240)
             val rows = latestVisibleHomeRows.value
             // Offset for hero + CW sections that precede homeRows in LazyColumn
-            val heroOffset = if (uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()) 1 else 0
-            val cwOffset = if (uiState.continueWatchingEnabled && uiState.continueWatchingItems.isNotEmpty()) 1 else 0
-            val rowsOffset = heroOffset + cwOffset
+            val rowsOffset = latestHeroOffset.value + latestCwOffset.value
             for (idx in firstVisible.coerceAtLeast(0)..(lastVisible + prefetchAhead)) {
                 val rowIdx = idx - rowsOffset
                 val row = rows.getOrNull(rowIdx) ?: continue
@@ -600,7 +613,10 @@ fun ClassicHomeContent(
             item(key = "hero_carousel", contentType = "hero") {
                 HeroCarousel(
                     items = uiState.heroItems.asStable(),
-                    focusRequester = if (shouldRequestInitialFocus || shouldRestoreHeroFocus) heroFocusRequester else null,
+                    focusRequester = heroFocusRequester,
+                    heroHeight = LocalConfiguration.current.screenHeightDp.dp,
+                    pauseAutoAdvanceWhenUnfocused = true,
+                    loopHorizontal = true,
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                     mdbListShowOnHero = uiState.mdbListShowOnHero,
                     mdbListRatingOrder = uiState.mdbListRatingOrder,

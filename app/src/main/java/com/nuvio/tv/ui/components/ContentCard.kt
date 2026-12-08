@@ -311,6 +311,7 @@ fun ContentCard(
         val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
 
         LightweightCard(
+            onTouchLongPress = onLongPress,
             onClick = {
                 if (longPressTriggered) {
                     longPressTriggered = false
@@ -405,18 +406,11 @@ fun ContentCard(
             ) {
                 val isPlaceholderItem = imageUrl == PLACEHOLDER_IMAGE_URL
                 if (isPlaceholderItem) {
-                    val effectivePlaceholderShimmerOffsetState =
-                        placeholderShimmerOffsetState ?: rememberPlaceholderShimmerOffsetState(
-                            label = "classicPlaceholderShimmer"
-                        )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .semantics { this.contentDescription = item.name }
-                            .placeholderCardShimmer(
-                                shimmerOffsetState = effectivePlaceholderShimmerOffsetState,
-                                backgroundColor = NuvioTheme.colors.BackgroundCard
-                            )
+                            .background(NuvioTheme.colors.BackgroundCard)
                     )
                 } else if (!imageUrl.isNullOrBlank()) {
                     AsyncImage(

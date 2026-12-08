@@ -349,13 +349,7 @@ fun CatalogRowSection(
             }
         }
 
-        val usesPlaceholderShimmer = catalogRow.isLoading &&
-            catalogRow.items.firstOrNull()?.poster == PLACEHOLDER_IMAGE_URL
-        val placeholderShimmerOffsetState = if (usesPlaceholderShimmer) {
-            rememberPlaceholderShimmerOffsetState(label = "classicPlaceholderShimmer")
-        } else {
-            null
-        }
+        val placeholderShimmerOffsetState: androidx.compose.runtime.State<Float>? = null
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
         LazyRow(

@@ -14,6 +14,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,7 +104,10 @@ fun HeroCarousel(
     mdbListShowOnHero: Boolean = false,
     mdbListRatingOrder: List<String> = com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER,
     descriptionAutoScrollEnabled: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    heroHeight: Dp = 400.dp,
+    pauseAutoAdvanceWhenUnfocused: Boolean = false,
+    loopHorizontal: Boolean = false
 ) {
     if (items.isEmpty()) return
 
@@ -125,14 +130,18 @@ fun HeroCarousel(
     }
 
     // Auto-advance, focused or not; each slide change restarts the interval.
-    LaunchedEffect(activeIndex, items.size) {
-        if (items.size <= 1) return@LaunchedEffect
+    LaunchedEffect(activeIndex, items.size, isFocused, pauseAutoAdvanceWhenUnfocused) {
+        if (items.size <= 1 || (pauseAutoAdvanceWhenUnfocused && !isFocused)) return@LaunchedEffect
         delay(AUTO_ADVANCE_INTERVAL_MS)
         // Let a long description finish scrolling before the slide is replaced.
         snapshotFlow { descriptionScrollHoldIndex == activeIndex }.first { !it }
         activeIndex = (activeIndex + 1) % items.size
     }
 
+    LaunchedEffect(items.size) {
+        if (activeIndex >= items.size) activeIndex = items.size - 1
+    }
+    val safeIndex = activeIndex.coerceIn(0, items.size - 1)
     Box(
         modifier = modifier
             .then(
@@ -141,18 +150,21 @@ fun HeroCarousel(
                 else
                     Modifier.fillMaxWidth()
             )
-            .height(400.dp)
+            .height(heroHeight)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged {
                 isFocused = it.hasFocus || it.isFocused
             }
             .semantics { this.contentDescription = items.getOrNull(activeIndex)?.name.orEmpty() }
             .focusable()
+            .pointerInput(items, safeIndex) {
+                detectTapGestures(onTap = { items.getOrNull(safeIndex)?.let(currentOnItemClick) })
+            }
             .semantics {
                 role = Role.Button
-                contentDescription = items[activeIndex].name
+                contentDescription = items[safeIndex].name
                 onClick {
-                    currentOnItemClick(items[activeIndex])
+                    currentOnItemClick(items[safeIndex])
                     true
                 }
             }
@@ -160,14 +172,20 @@ fun HeroCarousel(
                 if (event.type == KeyEventType.KeyDown) {
                     when (event.key) {
                         Key.DirectionLeft -> {
-                            if (isRtl) {
+                            if (loopHorizontal) {
+                                activeIndex = (safeIndex + (if (isRtl) 1 else items.size - 1)) % items.size
+                                true
+                            } else if (isRtl) {
                                 if (activeIndex < items.size - 1) { activeIndex++; true } else false
                             } else {
                                 if (activeIndex > 0) { activeIndex--; true } else false
                             }
                         }
                         Key.DirectionRight -> {
-                            if (isRtl) {
+                            if (loopHorizontal) {
+                                activeIndex = (safeIndex + (if (isRtl) items.size - 1 else 1)) % items.size
+                                true
+                            } else if (isRtl) {
                                 if (activeIndex > 0) { activeIndex--; true } else false
                             } else {
                                 if (activeIndex < items.size - 1) { activeIndex++; true } else false
@@ -178,7 +196,7 @@ fun HeroCarousel(
                 } else if (event.type == KeyEventType.KeyUp &&
                     (event.key == Key.DirectionCenter || event.key == Key.Enter)
                 ) {
-                    currentOnItemClick(items[activeIndex])
+                    currentOnItemClick(items[safeIndex])
                     true
                 } else {
                     false
