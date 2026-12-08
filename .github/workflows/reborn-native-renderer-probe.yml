@@ -48,8 +48,18 @@ jobs:
           ref: '955764652ad71b3ffb4ffe5d6aed4b340ec6070e'
           path: legacy-reference
           persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install original Legacy toolchain
-        run: sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
+          test -x "$ANDROID_HOME/cmake/3.22.1/bin/ninja"
       - uses: actions/cache@v4
         with:
           path: ~/.cache/reborn-native/sources

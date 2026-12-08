@@ -24,3 +24,6 @@
 4. Dispatch native open/resume/save/navigation/clock events into official Kotlin navigation/viewmodels; preserve existing native visual state and avoid background dual home render loops. Native trailer playback must be explicitly bridged to official player, not Legacy video code. Clock Home functions deferred by owner.
 5. Compare real screenshots and input traces on TV and landscape phone. Test native row styles, exact menu/slider, scroll/held gestures, system bars, expansion independence/direction, cache and frame times. Source validation cannot replace physical acceptance.
 6. Only after the native Home host and service adapters are safe, produce signed test APKs with the unchanged official playback engine. Expand native UI integration to later screens only after P1 acceptance.
+
+## Verification checkpoint
+Probe #1 (48083732842): host JNI contract passed against the pinned actual C sources. Android build stopped before CMake because sdkmanager was not on PATH; add original Legacy JDK/Android SDK setup before requesting NDK and CMake. No renderer compile failure observed yet. ARM link gates still pending.
