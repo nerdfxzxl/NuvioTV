@@ -1,0 +1,99 @@
+name: Reborn native renderer integration probe
+on:
+  push:
+    branches: [feature/p1-native-renderer-integration]
+    paths:
+      - 'tools/reborn/native-integration/**'
+      - 'app/src/main/java/com/nuvio/tv/nativeui/**'
+      - '.github/workflows/reborn-native-renderer-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-renderer-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nerdfxzxl/nuvio-native-legacy
+          ref: '955764652ad71b3ffb4ffe5d6aed4b340ec6070e'
+          path: legacy-reference
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Exercise actual Legacy layout and focus through JNI
+        run: |
+          test "$(git -C legacy-reference rev-parse HEAD)" = "955764652ad71b3ffb4ffe5d6aed4b340ec6070e"
+          bash tools/reborn/native-integration/host-test.sh legacy-reference
+  android-link:
+    needs: host-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nerdfxzxl/nuvio-native-legacy
+          ref: '955764652ad71b3ffb4ffe5d6aed4b340ec6070e'
+          path: legacy-reference
+          persist-credentials: false
+      - name: Install original Legacy toolchain
+        run: sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/reborn-native/sources
+          key: legacy-sdl-2.30.9-image-2.8.2-ttf-2.22.0-webp-1.4.0-v1
+      - name: Fetch same pinned dependencies as Legacy
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cache/reborn-native/sources"
+          for url in \
+            https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz \
+            https://github.com/libsdl-org/SDL_image/releases/download/release-2.8.2/SDL2_image-2.8.2.tar.gz \
+            https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.22.0/SDL2_ttf-2.22.0.tar.gz \
+            https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.4.0.tar.gz; do
+            dir="${url##*/}"; dir="${dir%.tar.gz}"
+            if [ ! -d "$HOME/.cache/reborn-native/sources/$dir" ]; then
+              curl --retry 3 -fsSL "$url" | tar xz -C "$HOME/.cache/reborn-native/sources"
+            fi
+          done
+      - name: Build original renderer and JNI bridge (no APK)
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          test "$(git -C legacy-reference rev-parse HEAD)" = "955764652ad71b3ffb4ffe5d6aed4b340ec6070e"
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ndk="$sdk/ndk/27.2.12479018"
+          cmake="$sdk/cmake/3.22.1/bin/cmake"
+          "$cmake" -S tools/reborn/native-integration -B "$RUNNER_TEMP/native" -G Ninja \
+            -DCMAKE_MAKE_PROGRAM="$sdk/cmake/3.22.1/bin/ninja" \
+            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-24 \
+            -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNUVIO_RAIZ="$GITHUB_WORKSPACE/legacy-reference" \
+            -DNUVIO_SDL_SRC="$HOME/.cache/reborn-native/sources"
+          "$cmake" --build "$RUNNER_TEMP/native" --target reborn_legacy_home --parallel 4
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          so="$RUNNER_TEMP/native/libreborn_legacy_home.so"
+          test -s "$so"
+          "$bin/llvm-readelf" -h "$so"
+          "$bin/llvm-readelf" -d "$so" | tee "$RUNNER_TEMP/dependencies.txt"
+          grep -F 'libmain.so' "$RUNNER_TEMP/dependencies.txt"
+          "$bin/llvm-nm" -D "$so" > "$RUNNER_TEMP/symbols.txt"
+          for sym in home_iniciar home_evento home_atualizar home_desenhar cat_definir_tudo reborn_legacy_home_api Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeViewport; do
+            grep -E "[[:space:]]${sym}$" "$RUNNER_TEMP/symbols.txt"
+          done
+          echo "Original native Home linked for $ABI" >> "$GITHUB_STEP_SUMMARY"
