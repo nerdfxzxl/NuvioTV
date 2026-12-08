@@ -358,6 +358,7 @@ fun ContentCard(
                                 onFocus(item)
                             } else {
                                 isBackdropExpanded = false
+                                longPressTriggered = false
                             }
                         }
                     } else {

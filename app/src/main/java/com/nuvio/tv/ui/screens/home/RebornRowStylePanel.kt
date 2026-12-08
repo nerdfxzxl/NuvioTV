@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.home
 
 import android.content.Context
+import com.nuvio.tv.ui.util.phoneTap
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -113,7 +114,7 @@ internal fun RebornRowStylePanel(
                 }
                 Button(
                     onClick = { onChange(style.copy(mode = mode)) },
-                    modifier = Modifier.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(first) else Modifier),
+                    modifier = Modifier.phoneTap { onChange(style.copy(mode = mode)) }.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(first) else Modifier),
                     colors = ButtonDefaults.colors(
                         containerColor = if (style.mode == mode) Color(0xFF454545) else Color(0xFF252525),
                         contentColor = Color.White
@@ -125,19 +126,19 @@ internal fun RebornRowStylePanel(
             if (target.supportsPosterExpansion) {
             Button(
                 onClick = { onChange(style.copy(pushNeighbors = !style.pushNeighbors)) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.phoneTap { onChange(style.copy(pushNeighbors = !style.pushNeighbors)) }.fillMaxWidth()
             ) { Text("Push neighbors: " + if (style.pushNeighbors) "On" else "Off") }
             Button(
                 onClick = { onChange(style.copy(instantExpansion = !style.instantExpansion)) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.phoneTap { onChange(style.copy(instantExpansion = !style.instantExpansion)) }.fillMaxWidth()
             ) { Text("Instant enlargement: " + if (style.instantExpansion) "On" else "Off") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onChange(style.withSize(100)) }) { Text("Reset") }
-                Button(onClick = onDismiss) { Text("Done") }
+                Button(onClick = { onChange(style.withSize(100)) }, modifier = Modifier.phoneTap { onChange(style.withSize(100)) }) { Text("Reset") }
+                Button(onClick = onDismiss, modifier = Modifier.phoneTap(onClick = onDismiss)) { Text("Done") }
             }
             if (onPosterActions != null) {
-                Button(onClick = onPosterActions, modifier = Modifier.fillMaxWidth()) { Text(target.actionsLabel) }
+                Button(onClick = onPosterActions, modifier = Modifier.phoneTap(onClick = onPosterActions).fillMaxWidth()) { Text(target.actionsLabel) }
             }
         }
     }

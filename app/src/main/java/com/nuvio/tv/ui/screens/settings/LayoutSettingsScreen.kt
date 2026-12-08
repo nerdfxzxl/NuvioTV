@@ -4,8 +4,6 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import com.nuvio.tv.ui.util.PhoneNavigationPreferences
 import androidx.compose.foundation.layout.Arrangement
@@ -120,10 +118,7 @@ fun LayoutSettingsContent(
                                         else R.string.reborn_dpad_gestures_off
                                     ),
                                     checked = dpadGestures,
-                                    onToggle = togglePhoneNavigation,
-                                    modifier = Modifier.pointerInput(dpadGestures) {
-                                        detectTapGestures(onTap = { togglePhoneNavigation() })
-                                    }
+                                    onToggle = togglePhoneNavigation
                                 )
                             }
                         }

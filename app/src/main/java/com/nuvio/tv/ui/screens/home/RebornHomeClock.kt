@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.home
 
 import android.text.format.DateFormat
+import com.nuvio.tv.ui.util.phoneTap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Column
@@ -87,7 +88,7 @@ internal fun RebornHomeClock(
     if (!expanded) {
         Button(
             onClick = { onExpandedChange(true) },
-            modifier = modifier.focusRequester(focusRequester).animateContentSize(),
+            modifier = modifier.phoneTap { onExpandedChange(true) }.focusRequester(focusRequester).animateContentSize(),
             colors = ButtonDefaults.colors(
                 containerColor = Color(0xEB202020),
                 contentColor = Color.White
@@ -119,12 +120,12 @@ internal fun RebornHomeClock(
             val progress = (latestItem as? ContinueWatchingItem.InProgress)?.progress
             if (progress != null) {
                 Text(progress.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { latestItem?.let(onContinueWatching) }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { latestItem?.let(onContinueWatching) }, modifier = Modifier.phoneTap { latestItem?.let(onContinueWatching) }.fillMaxWidth()) {
                     Text("Continue watching")
                 }
             }
             Button(onClick = { onExpandedChange(false) },
-                modifier = Modifier.fillMaxWidth().focusRequester(closeRequester)) { Text("Close") }
+                modifier = Modifier.phoneTap { onExpandedChange(false) }.fillMaxWidth().focusRequester(closeRequester)) { Text("Close") }
         }
     }
 }

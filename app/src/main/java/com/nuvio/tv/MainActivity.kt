@@ -17,6 +17,7 @@ import android.widget.EditText
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.nuvio.tv.ui.util.PhoneDpadGestureController
+import com.nuvio.tv.ui.util.phoneTap
 import com.nuvio.tv.ui.util.PhoneNavigationPreferences
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -1927,7 +1928,7 @@ private fun LegacySidebarButton(
 
     Card(
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.phoneTap(onClick = onClick)
             .height(NuvioComponents.tokens.sidebar.itemHeight)
             .graphicsLayer {
                 scaleX = itemScale

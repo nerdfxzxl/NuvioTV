@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.util.phoneTap
+
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.annotation.RawRes
@@ -382,7 +384,7 @@ internal fun SettingsRailButton(
 
     Card(
         onClick = onClick,
-        modifier = appliedModifier
+        modifier = appliedModifier.phoneTap(onClick = onClick)
             .padding(top = NuvioTheme.spacing.xxs, bottom = NuvioTheme.spacing.xxs)
             .fillMaxWidth()
             .heightIn(min = SettingsRailItemHeight)
@@ -533,7 +535,7 @@ internal fun SettingsTopBarTab(
 
     Card(
         onClick = onClick,
-        modifier = appliedModifier
+        modifier = appliedModifier.phoneTap(onClick = onClick)
             .semantics {
                 role = Role.Tab
                 this.selected = isSelected
@@ -756,7 +758,7 @@ internal fun SettingsToggleRow(
         onClick = {
             if (enabled) onToggle()
         },
-        modifier = modifier
+        modifier = modifier.phoneTap(enabled, onToggle)
             .fillMaxWidth()
             .heightIn(min = 62.dp)
             .focusProperties { canFocus = enabled }
@@ -846,7 +848,7 @@ internal fun SettingsActionRow(
 
     Card(
         onClick = { if (enabled) onClick() },
-        modifier = modifier
+        modifier = modifier.phoneTap(enabled, onClick)
             .padding(top = NuvioTheme.spacing.xxs, bottom = NuvioTheme.spacing.xxs)
             .fillMaxWidth()
             .focusProperties { canFocus = enabled }
@@ -986,7 +988,7 @@ internal fun <T> SettingsSingleChoiceDialog(
                     val isSelected = option.value == selectedValue
                     Card(
                         onClick = { onOptionSelected(option.value) },
-                        modifier = Modifier
+                        modifier = Modifier.phoneTap { onOptionSelected(option.value) }
                             .fillMaxWidth()
                             .then(if (index == focusedIndex) Modifier.focusRequester(focusRequester) else Modifier)
                             .semantics {
@@ -1097,15 +1099,17 @@ internal fun <T> SettingsMultiChoiceDialog(
                         key = { index, option -> "$index-${option.value}" }
                     ) { index, option ->
                         val isSelected = selected.contains(option.value)
+                        val toggle = {
+                            if (selected.contains(option.value)) {
+                                selected.remove(option.value)
+                            } else if (maxSelections == null || selected.size < maxSelections) {
+                                selected.add(option.value)
+                            }
+                            Unit
+                        }
                         Card(
-                            onClick = {
-                                if (isSelected) {
-                                    selected.remove(option.value)
-                                } else if (maxSelections == null || selected.size < maxSelections) {
-                                    selected.add(option.value)
-                                }
-                            },
-                            modifier = Modifier
+                            onClick = toggle,
+                            modifier = Modifier.phoneTap(onClick = toggle)
                                 .fillMaxWidth()
                                 .then(if (index == firstSelectedIndex) Modifier.focusRequester(focusRequester) else Modifier)
                                 .semantics {
@@ -1222,7 +1226,7 @@ internal fun SettingsChoiceChip(
 
     Card(
         onClick = onClick,
-        modifier = modifier.onFocusChanged { state ->
+        modifier = modifier.phoneTap(onClick = onClick).onFocusChanged { state ->
             val nowFocused = state.isFocused
             if (isFocused != nowFocused) {
                 isFocused = nowFocused

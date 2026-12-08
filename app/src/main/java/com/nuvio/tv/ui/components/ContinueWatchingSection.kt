@@ -158,7 +158,7 @@ fun ContinueWatchingSection(
     cardStyle: ContinueWatchingCardStyle = ContinueWatchingCardStyle.CARD,
     cornerRadius: Dp = NuvioTheme.radii.md,
     posterTitleOverride: TextStyle? = null,
-    onCustomizeRow: (((() -> Unit)) -> Unit)? = null
+    onCustomizeRow: ((() -> Unit) -> Unit)? = null
 ) {
     if (items.isEmpty()) return
 
@@ -488,6 +488,7 @@ fun ContinueWatchingCard(
         }
     }
     var longPressTriggered by remember { mutableStateOf(false) }
+    LaunchedEffect(isFocused) { if (!isFocused) longPressTriggered = false }
     val cardDepthStyle = LocalCardDepthStyle.current
     val longPressKeyTracker = rememberLongPressKeyTracker()
 

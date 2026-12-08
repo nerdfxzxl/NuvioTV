@@ -1,5 +1,7 @@
 package com.nuvio.tv
 
+import com.nuvio.tv.ui.util.phoneTap
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -287,7 +289,7 @@ private fun SidebarNavigationItem(
 
     Card(
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.phoneTap(onClick = onClick)
             .graphicsLayer {
                 scaleX = itemScale
                 scaleY = itemScale
@@ -390,7 +392,7 @@ private fun SidebarProfileItem(
     val backgroundColor = if (isFocused) Color.White.copy(alpha = 0.12f) else Color.Transparent
     Card(
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.phoneTap(onClick = onClick)
             .onFocusChanged {
                 isFocused = it.hasFocus
                 onFocusChanged(it.hasFocus)
