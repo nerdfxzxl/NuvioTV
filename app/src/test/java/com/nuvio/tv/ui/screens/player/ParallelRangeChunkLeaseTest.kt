@@ -346,6 +346,39 @@ class ParallelRangeChunkLeaseTest {
     }
 
     @Test
+    fun `pool clear racing with buffer return never loses an allocation`() {
+        val start = CountDownLatch(1)
+        val failure = AtomicReference<Throwable>()
+        val producer = Thread {
+            try {
+                start.await()
+                repeat(2000) {
+                    releaseSessionBuffer(pooledBuffer(memory.allocate(256)), 8)
+                }
+            } catch (t: Throwable) {
+                failure.compareAndSet(null, t)
+            }
+        }.apply { start() }
+        val clearer = Thread {
+            try {
+                start.await()
+                repeat(2000) {
+                    call(ParallelRangeDataSource.Companion, "clearGlobalPool")
+                }
+            } catch (t: Throwable) {
+                failure.compareAndSet(null, t)
+            }
+        }.apply { start() }
+        start.countDown()
+        producer.join(10_000)
+        clearer.join(10_000)
+        assertFalse("producer still active", producer.isAlive)
+        assertFalse("clearer still active", clearer.isAlive)
+        failure.get()?.let { throw it }
+        assertAllMemoryReturned()
+    }
+
+    @Test
     fun `paced reader stays correct while sessions are torn down repeatedly`() {
         serve()
         val done = AtomicBoolean(false)

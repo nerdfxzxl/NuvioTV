@@ -94,6 +94,8 @@ internal class ParallelRangeDataSource(
 
         private val activeInstances = java.util.concurrent.atomic.AtomicInteger(0)
         private val globalBufferPool = ConcurrentHashMap<Long, ConcurrentLinkedDeque<PooledBuffer>>()
+        // A queue must not be detached from the map while a recycler can still publish into it.
+        private val bufferPoolLock = Any()
 
         private fun freeDirectBuffer(buffer: ByteBuffer) {
             if (!buffer.isDirect) return
@@ -271,10 +273,12 @@ internal class ParallelRangeDataSource(
 
         private fun recycleBuffer(buffer: PooledBuffer, chunkSz: Long, poolCap: Int) {
             if (poolCap > 0) {
-                val pool = globalBufferPool.computeIfAbsent(chunkSz) { ConcurrentLinkedDeque() }
-                if (pool.size < poolCap) {
-                    pool.offerLast(buffer)
-                    return
+                synchronized(bufferPoolLock) {
+                    val pool = globalBufferPool.computeIfAbsent(chunkSz) { ConcurrentLinkedDeque() }
+                    if (pool.size < poolCap) {
+                        pool.offerLast(buffer)
+                        return
+                    }
                 }
             }
             freeBuffer(buffer)
@@ -304,7 +308,9 @@ internal class ParallelRangeDataSource(
         }
 
         private fun teardownSessionLocked(session: ChunkSession, poolCap: Int) {
-            session.abandoned.set(true)
+            // Serialize the abandoned transition with registration of new futures.
+            // No network operation is performed under this session monitor.
+            synchronized(session) { session.abandoned.set(true) }
             session.activeSources.forEach { ds ->
                 try { ds.close() } catch (_: Exception) {}
             }
@@ -437,9 +443,9 @@ internal class ParallelRangeDataSource(
         }
 
         internal fun drainIdleBuffers(chunkSize: Long) {
-            val pool = globalBufferPool[chunkSize] ?: return
+            val idle = synchronized(bufferPoolLock) { globalBufferPool.remove(chunkSize) } ?: return
             while (true) {
-                freeBuffer(pool.pollLast() ?: break)
+                freeBuffer(idle.pollLast() ?: break)
             }
         }
 
@@ -470,12 +476,14 @@ internal class ParallelRangeDataSource(
         }
 
         private fun clearGlobalPool() {
-            globalBufferPool.values.forEach { pool ->
+            val detached = synchronized(bufferPoolLock) {
+                globalBufferPool.values.toList().also { globalBufferPool.clear() }
+            }
+            detached.forEach { pool ->
                 while (true) {
                     freeBuffer(pool.pollFirst() ?: break)
                 }
             }
-            globalBufferPool.clear()
             Log.d(TAG, "Cleared global buffer pool as all ParallelRangeDataSource instances are closed")
         }
     }
@@ -1140,10 +1148,16 @@ internal class ParallelRangeDataSource(
         val activeSession = session ?: return
 
         enforceSessionCap(activeSession, protectIndex = chunkIndex, poolCap = maxPoolSize)
-        activeSession.futures.computeIfAbsent(chunkIndex) {
-            val future = CompletableFuture<DownloadedChunk>()
-            activeSession.touch(chunkIndex)
-            Log.d(TAG, "Scheduling chunk $chunkIndex")
+        // Publish before submitting the worker, so teardown can always cancel or release it.
+        val future = synchronized(activeSession) {
+            if (activeSession.abandoned.get() || activeSession.futures.containsKey(chunkIndex)) return
+            CompletableFuture<DownloadedChunk>().also {
+                activeSession.futures[chunkIndex] = it
+                activeSession.touch(chunkIndex)
+            }
+        }
+        Log.d(TAG, "Scheduling chunk $chunkIndex")
+        try {
             sharedExecutor.execute {
                 try {
                     if (!future.isCancelled && !activeSession.abandoned.get()) {
@@ -1166,7 +1180,8 @@ internal class ParallelRangeDataSource(
                     )
                 }
             }
-            future
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            future.completeExceptionally(e)
         }
     }
 
@@ -1511,8 +1526,9 @@ internal class ParallelRangeDataSource(
     }
 
     private fun acquireBuffer(): PooledBuffer {
-        val pool = globalBufferPool.computeIfAbsent(chunkSize) { ConcurrentLinkedDeque() }
-        val idle = pool.pollLast()
+        val idle = synchronized(bufferPoolLock) {
+            globalBufferPool.computeIfAbsent(chunkSize) { ConcurrentLinkedDeque() }.pollLast()
+        }
         if (idle != null) {
             idle.byteBuffer.clear()
             return PooledBuffer(idle.allocation, idle.byteBuffer)
