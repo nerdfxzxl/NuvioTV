@@ -2,6 +2,7 @@
 #include <pthread.h>
 #include "layout.h"
 #include "focus.h"
+#include "catalog_wire.h"
 #ifdef REBORN_RENDERER_LINKED
 #include "legacy_home_api.h"
 #endif
@@ -90,5 +91,31 @@ Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeMoveFocus(JNIEnv *env, jclas
     for (int i = 0; i < size; ++i) result[i + 2] = state.colunaLembrada[i];
     jintArray out = (*env)->NewIntArray(env, size + 2);
     if (out) (*env)->SetIntArrayRegion(env, out, 0, size + 2, result);
+    return out;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeInspectCatalog(JNIEnv *env, jclass cls, jbyteArray packet) {
+    (void)cls;
+    if (!packet || (*env)->GetArrayLength(env, packet) > REBORN_WIRE_MAX) {
+        invalid(env, "Invalid catalog packet size"); return NULL;
+    }
+    jsize length = (*env)->GetArrayLength(env, packet);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, packet, NULL);
+    if (!bytes) return NULL;
+    RebornCatalog decoded = {0};
+    int ok = reborn_catalog_decode((const unsigned char *)bytes, (size_t)length,
+                                  "/fixture-cache", &decoded);
+    (*env)->ReleaseByteArrayElements(env, packet, bytes, JNI_ABORT);
+    if (!ok) { invalid(env, "Malformed catalog packet"); return NULL; }
+    jint stats[6] = {decoded.row_count, decoded.item_count, 0, 0, 0, 0};
+    if (decoded.item_count) {
+        const CatItem *first = &decoded.items[0];
+        stats[2] = first->progresso; stats[3] = first->nota;
+        stats[4] = (jint)strlen(first->titulo); stats[5] = (jint)strlen(first->imdb);
+    }
+    reborn_catalog_free(&decoded);
+    jintArray out = (*env)->NewIntArray(env, 6);
+    if (out) (*env)->SetIntArrayRegion(env, out, 0, 6, stats);
     return out;
 }

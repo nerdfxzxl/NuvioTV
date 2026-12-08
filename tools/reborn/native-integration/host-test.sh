@@ -7,7 +7,14 @@ trap 'rm -rf "$out"' EXIT
 test -n "${JAVA_HOME:-}"
 cc -shared -fPIC -O2 -Wall -Wextra -Werror -DNV_TOUCH_UI -DNV_ANDROID \
   -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I"$legacy/src" \
-  "$root/bridge.c" "$legacy/src/layout.c" "$legacy/src/focus.c" \
+  "$root/bridge.c" "$root/catalog_wire.c" "$legacy/src/layout.c" "$legacy/src/focus.c" \
   -pthread -o "$out/libreborn_legacy_home.so"
 javac -d "$out" "$root/test/LegacyNativeBridge.java"
 java -cp "$out" com.nuvio.tv.nativeui.LegacyNativeBridge "$out/libreborn_legacy_home.so"
+
+# Run the actual Kotlin packet encoder through the actual C decoder.
+project="$(cd "$root/../../.." && pwd)"
+native="$project/app/src/main/java/com/nuvio/tv/nativeui"
+kotlinc "$native/NativeHomeSnapshot.kt" "$native/LegacyNativeBridge.kt" \
+    "$root/test/NativeCatalogCases.kt" -include-runtime -d "$out/catalog.jar"
+java -jar "$out/catalog.jar" "$out/libreborn_legacy_home.so"
