@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -107,7 +109,8 @@ fun HeroCarousel(
     modifier: Modifier = Modifier,
     heroHeight: Dp = 400.dp,
     pauseAutoAdvanceWhenUnfocused: Boolean = false,
-    loopHorizontal: Boolean = false
+    loopHorizontal: Boolean = false,
+    legacyPresentation: Boolean = false
 ) {
     if (items.isEmpty()) return
 
@@ -217,6 +220,7 @@ fun HeroCarousel(
                 mdbListShowOnHero = mdbListShowOnHero,
                 mdbListRatingOrder = mdbListRatingOrder,
                 descriptionAutoScrollEnabled = descriptionAutoScrollEnabled,
+                legacyPresentation = legacyPresentation,
                 onDescriptionScrollHoldChanged = { hold ->
                     // A slide can only clear its own hold, so the outgoing slide in the
                     // crossfade can't release the new one, and a slide without a
@@ -235,10 +239,12 @@ fun HeroCarousel(
         val dotShape = remember { RoundedCornerShape(3.dp) }
         Row(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = NuvioTheme.spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+                .align(if (legacyPresentation) Alignment.BottomEnd else Alignment.BottomCenter)
+                .padding(bottom = if (legacyPresentation) 52.dp else NuvioTheme.spacing.lg, end = if (legacyPresentation) 28.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (legacyPresentation) 4.dp else NuvioTheme.spacing.sm)
         ) {
+            if (legacyPresentation) Text("‹", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
             repeat(items.size) { index ->
                 val isActive = index == activeIndex
                 val useGradient = isActive
@@ -247,21 +253,23 @@ fun HeroCarousel(
                     else -> dotColorInactive
                 }
                 val dotWidth = when {
-                    isActive -> NuvioTheme.spacing.xxl
-                    else -> NuvioTheme.spacing.md
+                    isActive -> if (legacyPresentation) 10.dp else NuvioTheme.spacing.xxl
+                    else -> if (legacyPresentation) 3.dp else NuvioTheme.spacing.md
                 }
-                val dotHeight = if (isActive) 6.dp else NuvioTheme.spacing.xs
+                val dotHeight = if (legacyPresentation) 3.dp else if (isActive) 6.dp else NuvioTheme.spacing.xs
                 
                 Box(
                     modifier = Modifier
                         .size(width = dotWidth, height = dotHeight)
                         .clip(dotShape)
                         .then(
-                            if (useGradient) Modifier.background(focusRingBrush)
+                            if (legacyPresentation && isActive) Modifier.background(Color.White)
+                            else if (useGradient) Modifier.background(focusRingBrush)
                             else Modifier.background(dotColor!!)
                         )
                 )
             }
+            if (legacyPresentation) Text("›", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
         }
     }
 }
@@ -275,6 +283,7 @@ private fun HeroCarouselSlide(
     mdbListShowOnHero: Boolean = false,
     mdbListRatingOrder: List<String> = com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER,
     descriptionAutoScrollEnabled: Boolean = false,
+    legacyPresentation: Boolean = false,
     onDescriptionScrollHoldChanged: (Boolean) -> Unit = {}
 ) {
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
@@ -348,9 +357,9 @@ private fun HeroCarouselSlide(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl)
-                .fillMaxWidth(0.42f),
-            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+                .padding(start = if (legacyPresentation) 26.dp else NuvioTheme.spacing.xxxl, bottom = if (legacyPresentation) 52.dp else NuvioTheme.spacing.xxxl, end = if (legacyPresentation) 26.dp else NuvioTheme.spacing.xxxl)
+                .fillMaxWidth(if (legacyPresentation) 0.37f else 0.42f),
+            verticalArrangement = Arrangement.spacedBy(if (legacyPresentation) 7.dp else NuvioTheme.spacing.sm)
         ) {
             if (showLogo) {
                 AsyncImage(
@@ -358,8 +367,8 @@ private fun HeroCarouselSlide(
                     contentDescription = item.name,
                     onError = { logoLoadFailed = true },
                     modifier = Modifier
-                        .height(100.dp)
-                        .widthIn(min = 100.dp, max = 220.dp)
+                        .height(if (legacyPresentation) 84.dp else 100.dp)
+                        .widthIn(min = 100.dp, max = if (legacyPresentation) 260.dp else 220.dp)
                         .fillMaxWidth(),
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart
@@ -445,14 +454,19 @@ private fun HeroCarouselSlide(
             item.description?.takeIf { it.isNotBlank() }?.let { description ->
                 AutoScrollingText(
                     text = description,
-                    style = MaterialTheme.typography.bodyMedium.copy(
+                    style = (if (legacyPresentation) MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp) else MaterialTheme.typography.bodyMedium).copy(
                         textDirection = description.contentTextDirection()
                     ),
                     color = NuvioTheme.colors.TextPrimary,
-                    maxLines = 4,
+                    maxLines = if (legacyPresentation) 3 else 4,
                     autoScrollEnabled = descriptionAutoScrollEnabled,
                     onScrollHoldChanged = onDescriptionScrollHoldChanged
                 )
+            }
+            if (legacyPresentation) {
+                Box(Modifier.background(Color.White, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("View title", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
     }

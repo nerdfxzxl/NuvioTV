@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,8 +94,11 @@ fun CollectionRowSection(
     entryFocusRequester: FocusRequester? = null,
     rowFocusRequester: FocusRequester = remember { FocusRequester() },
     tileShapeOverride: PosterShape? = null,
-    onCustomizeRow: (() -> Unit)? = null
+    onCustomizeRow: (() -> Unit)? = null,
+    compactLegacyPresentation: Boolean = false
 ) {
+    val rowInset = if (compactLegacyPresentation) 26.dp else NuvioTheme.spacing.xxxl
+    val rowGap = if (compactLegacyPresentation) 10.dp else NuvioTheme.spacing.lg
     val currentOnFolderClick by rememberUpdatedState(onFolderClick)
     val currentOnItemFocused by rememberUpdatedState(onItemFocused)
     val currentOnFolderFocused by rememberUpdatedState(onFolderFocused)
@@ -138,13 +142,13 @@ fun CollectionRowSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.md),
+                .padding(start = rowInset, end = rowInset, bottom = if (compactLegacyPresentation) 8.dp else NuvioTheme.spacing.md),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = collection.title,
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = (if (compactLegacyPresentation) MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.headlineMedium).copy(
                     textDirection = collection.title.contentTextDirection()
                 ),
                 color = NuvioTheme.colors.TextPrimary,
@@ -158,7 +162,7 @@ fun CollectionRowSection(
         val layoutDirection = LocalLayoutDirection.current
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl) {
-            val startPx = with(density) { NuvioTheme.spacing.xxxl.roundToPx() }
+            val startPx = with(density) { rowInset.roundToPx() }
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
             object : BringIntoViewSpec {
                 override val scrollAnimationSpec: AnimationSpec<Float> =
@@ -203,8 +207,8 @@ fun CollectionRowSection(
                             ?: FocusRequester.Default
                     }
                     .focusGroup(),
-                contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = 200.dp),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+                contentPadding = PaddingValues(start = rowInset, end = 200.dp),
+                horizontalArrangement = Arrangement.spacedBy(rowGap)
             ) {
                 itemsIndexed(
                     items = collection.folders,

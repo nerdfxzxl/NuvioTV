@@ -635,6 +635,7 @@ fun ClassicHomeContent(
                     heroHeight = LocalConfiguration.current.screenHeightDp.dp,
                     pauseAutoAdvanceWhenUnfocused = true,
                     loopHorizontal = true,
+                    legacyPresentation = true,
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                     mdbListShowOnHero = uiState.mdbListShowOnHero,
                     mdbListRatingOrder = uiState.mdbListRatingOrder,
@@ -689,6 +690,7 @@ fun ClassicHomeContent(
                     ContinueWatchingCardStyle.WIDE -> classicSecondaryPosterCardStyle.width
                 } * sizeScale
                 ContinueWatchingSection(
+                    compactLegacyPresentation = true,
                     onCustomizeRow = { actions -> rowStyleTarget = RebornRowStyleTarget(rowKey, rowTitle, effectiveStyle, actions = actions, actionsLabel = "Continue watching actions") },
                     items = remember(
                         uiState.continueWatchingItems,
@@ -798,6 +800,7 @@ fun ClassicHomeContent(
                     ContinueWatchingCardStyle.WIDE -> classicSecondaryPosterCardStyle.width
                 } * sizeScale
                 ContinueWatchingSection(
+                    compactLegacyPresentation = true,
                     onCustomizeRow = { actions -> rowStyleTarget = RebornRowStyleTarget(rowKey, rowTitle, effectiveStyle, actions = actions, actionsLabel = "Continue watching actions") },
                     items = remember(
                         uiState.upcomingItems,
@@ -1017,6 +1020,7 @@ fun ClassicHomeContent(
                     )
                     CollectionRowSection(
                         collection = homeRow.collection,
+                        compactLegacyPresentation = true,
                         tileShapeOverride = override?.let { if (it.mode == RebornRowMode.LANDSCAPE) PosterShape.LANDSCAPE else PosterShape.POSTER },
                         onCustomizeRow = { rowStyleTarget = RebornRowStyleTarget(collectionKey, homeRow.collection.title, style) },
                         onFolderClick = onNavigateToFolderDetail,
