@@ -72,6 +72,9 @@ jobs:
         run: |
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
+      - name: Configure non-secret mock Trakt client for JVM tests
+        run: |
+          printf '\nTRAKT_CLIENT_ID=reborn-ci-mock-id\nTRAKT_CLIENT_SECRET=reborn-ci-mock-secret\n' >> local.properties
       - name: Compile and run targeted JVM regressions (no APK)
         env:
           CI_USE_DEBUG_SIGNING: 'true'
@@ -92,3 +95,13 @@ jobs:
             [[ -z "$filter" ]] || args+=(--tests "$filter")
           done <<< "$filters"
           ./gradlew -PrebornBuild=true :app:testFullReleaseUnitTest "${args[@]}" --build-cache --no-configuration-cache --stacktrace
+      - name: Upload JVM test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reborn-p1-jvm-test-report
+          path: |
+            app/build/test-results/testFullReleaseUnitTest/
+            app/build/reports/tests/testFullReleaseUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
