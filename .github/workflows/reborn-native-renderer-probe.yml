@@ -58,7 +58,7 @@ jobs:
       - name: Install original Legacy toolchain
         run: |
           set -euo pipefail
-          sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
+          sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
           test -x "$ANDROID_HOME/cmake/3.22.1/bin/ninja"
       - uses: actions/cache@v4
         with:
@@ -106,4 +106,41 @@ jobs:
           for sym in home_iniciar home_evento home_atualizar home_desenhar cat_definir_tudo reborn_legacy_home_api Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeViewport; do
             grep -E "[[:space:]]${sym}$" "$RUNNER_TEMP/symbols.txt"
           done
+          grep -E '[[:space:]]reborn_fixture_main
+ "$RUNNER_TEMP/symbols.txt"
           echo "Original native Home linked for $ABI" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: false
+      - name: Assemble isolated offline fixture APK
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/native-fixture"
+          mkdir -p "$root/libs/$ABI"
+          for lib in libSDL2.so libmain.so libreborn_legacy_home.so; do
+            mapfile -t found < <(find "$RUNNER_TEMP/native" -type f -name "$lib")
+            test "${#found[@]}" = 1
+            cp "${found[0]}" "$root/libs/$ABI/"
+          done
+          bash tools/reborn/native-integration/stage-fixture.sh legacy-reference "$root/assets"
+          bash gradlew -p tools/reborn/native-integration/fixture --console=plain --no-daemon \
+            -PfixtureAbi="$ABI" \
+            -PsdlJava="$HOME/.cache/reborn-native/sources/SDL2-2.30.9/android-project/app/src/main/java" \
+            -PfixtureAssets="$root/assets" -PfixtureLibs="$root/libs" assembleDebug
+          apk=tools/reborn/native-integration/fixture/build/outputs/apk/debug/fixture-debug.apk
+          test -s "$apk"
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          "$sdk/build-tools/35.0.0/apksigner" verify "$apk"
+          "$sdk/build-tools/35.0.0/aapt" dump permissions "$apk" | tee "$root/permissions.txt"
+          if grep -F 'android.permission.INTERNET' "$root/permissions.txt"; then exit 1; fi
+          unzip -l "$apk" | grep "lib/$ABI/libreborn_legacy_home.so"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-home-offline-fixture-${{ matrix.abi }}
+          path: tools/reborn/native-integration/fixture/build/outputs/apk/debug/fixture-debug.apk
+          if-no-files-found: error
+          retention-days: 7

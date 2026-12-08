@@ -27,3 +27,6 @@
 
 ## Verification checkpoint
 Probe #1 (48083732842): host JNI contract passed against the pinned actual C sources. Android build stopped before CMake because sdkmanager was not on PATH; add original Legacy JDK/Android SDK setup before requesting NDK and CMake. No renderer compile failure observed yet. ARM link gates still pending.
+
+## Native surface fixture checkpoint
+Probe #2 (48083991137) succeeded on host JNI and both Android ABIs. Added a separate, offline SDLActivity fixture (com.nuvio.tv.nativefixture, no Internet permission, no signing secrets, distinct app ID) that invokes the original Home update/draw/event functions, original menu/context/clock drawing and native artwork/text caches, with bounded local sample rows. No app router, account sync, stream selector or player startup. Native actions are logged rather than dispatched to playback. CI builds a standalone debug fixture for each ABI after linkage and verifies permissions/signature. This is a runtime experiment, not the Reborn APK; device startup, context-loss handling, fidelity and touch/remote behavior remain unverified. Production integration still needs lifecycle ownership and official data/action adapters. Fixture settings choose Dynamic layout and English, local artwork and synthetic names intentionally; Home clock expansion functions unassigned. No production player code changes.

@@ -9,8 +9,8 @@ endif()
 # Reuse the ORIGINAL native build, with no alternate renderer or duplicated
 # implementation. This target is deliberately not part of app packaging yet.
 add_subdirectory("${NUVIO_RAIZ}/android/app/src/main/cpp" legacy)
-add_library(reborn_legacy_home SHARED legacy_home_api.c bridge.c)
+add_library(reborn_legacy_home SHARED legacy_home_api.c bridge.c fixture_main.c)
 target_include_directories(reborn_legacy_home PRIVATE "${NUVIO_RAIZ}/src" "${CMAKE_CURRENT_BINARY_DIR}/legacy/inc")
 target_compile_definitions(reborn_legacy_home PRIVATE NV_ANDROID NV_TOUCH_UI REBORN_RENDERER_LINKED)
-target_link_libraries(reborn_legacy_home PRIVATE main SDL2::SDL2 m)
+target_link_libraries(reborn_legacy_home PRIVATE main SDL2::SDL2 GLESv2 log m)
 target_link_options(reborn_legacy_home PRIVATE "-Wl,--no-undefined" "-Wl,-z,max-page-size=16384")
