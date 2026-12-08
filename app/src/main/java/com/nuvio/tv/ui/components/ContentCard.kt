@@ -111,7 +111,8 @@ fun ContentCard(
     expandedDownFocusRequester: FocusRequester? = null,
     expandedUpFocusRequester: FocusRequester? = null,
     onLongPress: (() -> Unit)? = null,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit = {},
+    sameArtworkFocusExpansion: Boolean = false
 ) {
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
@@ -129,7 +130,11 @@ fun ContentCard(
     }
     // Landscape cards are already 16:9 — expanded width equals base width (no size change).
     val expandedCardWidth = if (globalLandscape) baseCardWidth else baseCardHeight * BACKDROP_ASPECT_RATIO
-    val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled
+    // Preserve the original poster and decode dimensions in Dynamic home. An explicitly
+    // enabled trailer preview still uses the existing backdrop expansion path.
+    val sameArtworkExpansion = sameArtworkFocusExpansion &&
+        effectivePosterShape == PosterShape.POSTER && !focusedPosterBackdropTrailerEnabled
+    val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled && !sameArtworkExpansion
 
     var isFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
@@ -232,6 +237,7 @@ fun ContentCard(
         horizontalAlignment = Alignment.Start,
         modifier = modifier
             .width(animatedCardWidth)
+            .zIndex(if (sameArtworkExpansion && isFocused) 1f else 0f)
             .recompositionHighlighter()
     ) {
         val context = LocalContext.current
@@ -277,7 +283,7 @@ fun ContentCard(
         val imageModel = remember(imageUrl, requestWidthPx, requestHeightPx, revalidationKey) {
             val builder = ImageRequest.Builder(context)
                 .data(imageUrl)
-                .crossfade(true)
+                .crossfade(!sameArtworkFocusExpansion)
                 .memoryCacheKey("${imageUrl}_${requestWidthPx}x${requestHeightPx}_v$revalidationKey")
                 .size(width = requestWidthPx, height = requestHeightPx)
             if (revalidationKey > 0) {
@@ -391,7 +397,9 @@ fun ContentCard(
                 border = NuvioTheme.focusRing.border(posterCardStyle.focusedBorderWidth),
                 shape = cardShape
             ),
-            focusedScale = posterCardStyle.focusedScale
+            focusedScale = if (sameArtworkExpansion && focusedPosterBackdropExpandEnabled && !isPlaceholderItem) {
+                1.12f
+            } else posterCardStyle.focusedScale
         ) {
             Box(
                 modifier = Modifier

@@ -121,7 +121,8 @@ fun CatalogRowSection(
      *  Wide elements above (CW, collections) can point their D-pad down here. */
     entryFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,
-    listState: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+    listState: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex),
+    sameArtworkFocusExpansion: Boolean = false
 ) {
     val catalogRowKey = remember(catalogRow) { catalogRow.stableKey() }
     val rowItemIdentities = remember(catalogRow.items) { catalogRow.stableItemKeys() }
@@ -381,7 +382,12 @@ fun CatalogRowSection(
                     }
                 }
                 .focusGroup(),
-            contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = 200.dp),
+            contentPadding = PaddingValues(
+                start = NuvioTheme.spacing.xxxl,
+                end = 200.dp,
+                top = if (sameArtworkFocusExpansion) posterCardStyle.height * 0.06f else 0.dp,
+                bottom = if (sameArtworkFocusExpansion) posterCardStyle.height * 0.06f else 0.dp
+            ),
             horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
         ) {
             itemsIndexed(
@@ -424,6 +430,7 @@ fun CatalogRowSection(
                 ContentCard(
                     item = item,
                     posterCardStyle = posterCardStyle,
+                    sameArtworkFocusExpansion = sameArtworkFocusExpansion,
                     showLabels = showPosterLabels,
                     showImdbRatings = showImdbRatings,
                     placeholderShimmerOffsetState = placeholderShimmerOffsetState,
