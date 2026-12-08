@@ -127,11 +127,9 @@ import com.nuvio.tv.ui.components.LocalCardDepthStyle
 import com.nuvio.tv.ui.components.MonochromePosterPlaceholder
 import com.nuvio.tv.ui.components.TrailerPlayer
 import com.nuvio.tv.ui.components.WatchedMarker
-import com.nuvio.tv.ui.components.placeholderCardShimmer
 import com.nuvio.tv.ui.components.nuvioCardDepth
 import com.nuvio.tv.ui.components.LightweightCard
 import com.nuvio.tv.ui.components.rememberArtworkBackedFocusGlow
-import com.nuvio.tv.ui.components.rememberPlaceholderShimmerOffsetState
 import com.nuvio.tv.LocalSidebarExpanded
 import kotlin.math.abs
 import kotlinx.coroutines.withContext
@@ -1328,6 +1326,7 @@ private fun ModernCarouselCard(
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
     ) {
         LightweightCard(
+            onTouchLongPress = onLongPress,
             onClick = {
                 if (longPressTriggered) {
                     longPressTriggered = false
@@ -1410,15 +1409,11 @@ private fun ModernCarouselCard(
                 Box(modifier = mediaLayerModifier) {
                     val isPlaceholderItem = item.imageUrl.isPlaceholder()
                     if (isPlaceholderItem) {
-                        // Horizontal sweeping shimmer for placeholder cards
-                        val effectivePlaceholderShimmerOffsetState =
-                            placeholderShimmerOffsetState ?: rememberPlaceholderShimmerOffsetState(
-                                label = "placeholderShimmer"
-                            )
+                        // Static, same-sized placeholder: no animation or extra image request.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .placeholderCardShimmer(effectivePlaceholderShimmerOffsetState)
+                                .background(backgroundCardColor)
                         )
                     } else if (hasImage) {
                         AsyncImage(
