@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import com.nuvio.tv.ui.components.CatalogRowSection
 import com.nuvio.tv.ui.components.CollectionRowSection
 import com.nuvio.tv.ui.components.ContinueWatchingSection
@@ -500,7 +501,7 @@ fun ClassicHomeContent(
     val immersiveBackdropVisible = remember(immersiveBackdropAlpha) {
         derivedStateOf { immersiveBackdropAlpha.value > 0f }
     }
-    val backgroundColor = NuvioTheme.colors.Background
+    val backgroundColor = if (uiState.classicFocusGradientEnabled) NuvioTheme.colors.Background else Color.Black
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides verticalBringIntoViewSpec,
         LocalFastScrollActive provides isFastScrollingState,
@@ -525,7 +526,8 @@ fun ClassicHomeContent(
                 HeroCarouselBackdrop(
                     item = item,
                     fullPage = true,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    gradientColor = backgroundColor
                 )
             }
         }
@@ -974,6 +976,12 @@ fun ClassicHomeContent(
                 is HomeRow.PlaceholderCatalog -> { }
             }
         }
+    }
+    if (rowStyleTarget == null) {
+        RebornHomeClock(
+            loading = uiState.isLoading,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 24.dp)
+        )
     }
     rowStyleTarget?.let { target ->
         val style = rowStyleOverrides[target.key] ?: remember(target.key) { rowStyleStore.read(target.key) }

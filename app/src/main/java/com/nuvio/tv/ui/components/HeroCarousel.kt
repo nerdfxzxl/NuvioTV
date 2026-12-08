@@ -492,7 +492,8 @@ private fun HeroCarouselMetaDivider() {
 internal fun HeroCarouselBackdrop(
     item: MetaPreview,
     fullPage: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gradientColor: Color = NuvioTheme.colors.Background
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -517,7 +518,7 @@ internal fun HeroCarouselBackdrop(
             }
             .build()
     }
-    val bgColor = NuvioTheme.colors.Background
+    val bgColor = gradientColor
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Box(
