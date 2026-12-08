@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include "legacy_home_api.h"
 #include "dpad_gestures.h"
+#include "catalog_mailbox.h"
 #include "dados.h"
 #include "ajustes.h"
 #include "addons.h"
@@ -36,6 +37,7 @@ static unsigned long frame_number;
 static RbDpad dpad;
 static SDL_FingerID dpad_finger;
 static int dpad_finger_active;
+static uint64_t render_generation;
 
 static void checkpoint(const char *stage) {
     if (!diagnostic_path[0]) return;
@@ -140,6 +142,25 @@ static int gesture_event(const SDL_Event *e) {
     default: return 0;
     }
 }
+/* Only on the owning SDL thread, outside modal interaction. The fixture has
+ * no producer, so it retains its sample catalog until a live host begins. */
+static void apply_pending_catalog(void) {
+    uint64_t generation=0;
+    RebornCatalog next={0};
+    int ready=rb_catalog_take(&generation,&next);
+    if(!generation) return;
+    if(generation!=render_generation) {
+        reborn_legacy_home_api.publish_catalog(NULL,0,NULL,0);
+        home_ir_topo();
+        render_generation=generation;
+    }
+    if(ready) {
+        unsigned before=cat_revisao();
+        reborn_legacy_home_api.publish_catalog(next.items,next.item_count,next.rows,next.row_count);
+        if(cat_revisao()!=before) rb_catalog_ack(next.generation,next.sequence);
+        reborn_catalog_free(&next);
+    }
+}
 static int resize(SDL_Window *window, int *w, int *h) {
     int nw, nh;
     SDL_GL_GetDrawableSize(window, &nw, &nh);
@@ -164,6 +185,7 @@ int reborn_fixture_main(int argc, char **argv) {
         snprintf(cache, sizeof cache, "%s/cache", data) >= (int)sizeof cache) return 1;
     snprintf(diagnostic_path, sizeof diagnostic_path, "%s/last-stage.txt", data);
     frame_number = 0;
+    render_generation = 0;
     checkpoint("native-entry");
     setenv("NUVIO_DADOS", data, 1);
     setenv("NUVIO_CACHE", cache, 1);
@@ -233,6 +255,7 @@ int reborn_fixture_main(int argc, char **argv) {
         if (dt > .05f) dt = .05f;
         ++frame_number;
         cat_quadro();
+        if (!ctx_aberto() && !menu_aberto() && !dpad.held && !dpad.active) apply_pending_catalog();
         early_stage("artwork-upload");
         tex_bombear(3);
         early_stage("home-update");

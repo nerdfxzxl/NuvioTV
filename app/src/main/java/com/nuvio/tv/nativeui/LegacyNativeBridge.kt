@@ -13,6 +13,12 @@ internal object LegacyNativeBridge {
     @JvmStatic external fun nativeRendererLinked(): Boolean
     /** Validation-only: never publishes catalog state from the caller thread. */
     @JvmStatic external fun nativeInspectCatalog(packet: ByteArray): IntArray
+    /** Start a new profile generation before any catalog submission. */
+    @JvmStatic external fun nativeBeginCatalog(generation: Long): Boolean
+    /** Decode and enqueue only. Call off the UI thread with an app-owned absolute artwork directory. */
+    @JvmStatic external fun nativeSubmitCatalog(packet: ByteArray, artworkRoot: String): Boolean
+    /** [generation, sequence]; sequence 0 means no acknowledged catalog for this generation. */
+    @JvmStatic external fun nativeAppliedCatalog(): LongArray
     @JvmStatic external fun nativeViewport(width: Int, height: Int, mobile: Boolean): FloatArray
     /** Returns row, column, then the native per-row remembered columns. */
     @JvmStatic external fun nativeMoveFocus(

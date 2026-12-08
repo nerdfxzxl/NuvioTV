@@ -3,6 +3,7 @@
 #include "layout.h"
 #include "focus.h"
 #include "catalog_wire.h"
+#include "catalog_mailbox.h"
 #ifdef REBORN_RENDERER_LINKED
 #include "legacy_home_api.h"
 #endif
@@ -117,5 +118,42 @@ Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeInspectCatalog(JNIEnv *env, 
     reborn_catalog_free(&decoded);
     jintArray out = (*env)->NewIntArray(env, 6);
     if (out) (*env)->SetIntArrayRegion(env, out, 0, 6, stats);
+    return out;
+}
+
+/* These methods do not access Legacy UI globals. The render loop takes the
+ * newest validated snapshot and acknowledges only after publishing it. */
+JNIEXPORT jboolean JNICALL
+Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeBeginCatalog(JNIEnv *env,jclass cls,jlong generation) {
+    (void)env; (void)cls;
+    return generation>0 && rb_catalog_begin((uint64_t)generation);
+}
+JNIEXPORT jboolean JNICALL
+Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeSubmitCatalog(JNIEnv *env,jclass cls,jbyteArray packet,jstring root) {
+    (void)cls;
+    if(!packet || !root || (*env)->GetArrayLength(env,packet)>REBORN_WIRE_MAX) {
+        invalid(env,"Invalid catalog submission"); return JNI_FALSE;
+    }
+    jsize len=(*env)->GetArrayLength(env,packet);
+    const char *path=(*env)->GetStringUTFChars(env,root,NULL);
+    if(!path) return JNI_FALSE;
+    jbyte *bytes=(*env)->GetByteArrayElements(env,packet,NULL);
+    if(!bytes) { (*env)->ReleaseStringUTFChars(env,root,path); return JNI_FALSE; }
+    RebornCatalog decoded={0};
+    int ok=reborn_catalog_decode((const unsigned char *)bytes,(size_t)len,path,&decoded);
+    (*env)->ReleaseByteArrayElements(env,packet,bytes,JNI_ABORT);
+    (*env)->ReleaseStringUTFChars(env,root,path);
+    if(!ok) { invalid(env,"Malformed catalog submission"); return JNI_FALSE; }
+    int accepted=rb_catalog_offer(&decoded);
+    reborn_catalog_free(&decoded);
+    return accepted?JNI_TRUE:JNI_FALSE;
+}
+JNIEXPORT jlongArray JNICALL
+Java_com_nuvio_tv_nativeui_LegacyNativeBridge_nativeAppliedCatalog(JNIEnv *env,jclass cls) {
+    (void)cls; uint64_t g,s;
+    rb_catalog_applied(&g,&s);
+    jlong values[2]={(jlong)g,(jlong)s};
+    jlongArray out=(*env)->NewLongArray(env,2);
+    if(out) (*env)->SetLongArrayRegion(env,out,0,2,values);
     return out;
 }
