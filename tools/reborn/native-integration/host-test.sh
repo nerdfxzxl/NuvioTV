@@ -5,6 +5,8 @@ root="$(cd "$(dirname "$0")" && pwd)"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 test -n "${JAVA_HOME:-}"
+cc -std=c11 -Wall -Wextra -Werror -I"$root" "$root/dpad_gestures.c" "$root/test/dpad_gestures_test.c" -lm -o "$out/dpad-test"
+"$out/dpad-test"
 cc -shared -fPIC -O2 -Wall -Wextra -Werror -DNV_TOUCH_UI -DNV_ANDROID \
   -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" -I"$legacy/src" \
   "$root/bridge.c" "$root/catalog_wire.c" "$legacy/src/layout.c" "$legacy/src/focus.c" \

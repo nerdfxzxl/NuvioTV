@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "legacy_home_api.h"
+#include "dpad_gestures.h"
 #include "dados.h"
 #include "ajustes.h"
 #include "addons.h"
@@ -32,6 +33,9 @@ static CatFileira rows[ROWS];
 static int running = 1;
 static char diagnostic_path[600];
 static unsigned long frame_number;
+static RbDpad dpad;
+static SDL_FingerID dpad_finger;
+static int dpad_finger_active;
 
 static void checkpoint(const char *stage) {
     if (!diagnostic_path[0]) return;
@@ -104,6 +108,38 @@ static void deliver(const SDL_Event *e) {
     }
 }
 
+static void gesture_key(RbKey key, int down, void *unused) {
+    (void)unused;
+    static const SDL_Keycode codes[] = {SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_RETURN};
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+    e.key.keysym.sym = codes[key];
+    e.key.keysym.scancode = SDL_GetScancodeFromKey(codes[key]);
+    deliver(&e);
+}
+static int gesture_event(const SDL_Event *e) {
+    Uint32 now = SDL_GetTicks();
+    switch (e->type) {
+    case SDL_FINGERDOWN:
+        if (dpad_finger_active) { rb_dpad_cancel(&dpad); return 1; }
+        dpad_finger = e->tfinger.fingerId; dpad_finger_active = 1;
+        rb_dpad_down(&dpad, e->tfinger.x, e->tfinger.y, now); return 1;
+    case SDL_FINGERMOTION:
+        if (dpad_finger_active && dpad_finger == e->tfinger.fingerId)
+            rb_dpad_move(&dpad, e->tfinger.x, e->tfinger.y, gesture_key, NULL);
+        return 1;
+    case SDL_FINGERUP:
+        if (dpad_finger_active && dpad_finger == e->tfinger.fingerId) {
+            rb_dpad_tick(&dpad, now, NV_HOLD_MS, gesture_key, NULL);
+            rb_dpad_up(&dpad, e->tfinger.x, e->tfinger.y, now, gesture_key, NULL);
+            dpad_finger_active = 0;
+        }
+        return 1;
+    default: return 0;
+    }
+}
 static int resize(SDL_Window *window, int *w, int *h) {
     int nw, nh;
     SDL_GL_GetDrawableSize(window, &nw, &nh);
@@ -180,16 +216,18 @@ int reborn_fixture_main(int argc, char **argv) {
             if (event.type == SDL_APP_WILLENTERBACKGROUND) {
                 paused = 1;
                 ponteiro_cancelar_toque();
+                rb_dpad_cancel(&dpad); dpad_finger_active = 0;
                 continue;
             }
             if (event.type == SDL_APP_DIDENTERFOREGROUND) {
                 paused = 0; previous = SDL_GetTicks(); continue;
             }
-            if (!ponteiro_evento(&event, deliver)) deliver(&event);
+            if (!gesture_event(&event) && !ponteiro_evento(&event, deliver)) deliver(&event);
         }
         if (!running) break;
         if (paused || !resize(window, &w, &h)) { SDL_Delay(25); continue; }
         Uint32 now = SDL_GetTicks();
+        rb_dpad_tick(&dpad, now, NV_HOLD_MS, gesture_key, NULL);
         float dt = (now - previous) / 1000.0f;
         previous = now;
         if (dt > .05f) dt = .05f;
