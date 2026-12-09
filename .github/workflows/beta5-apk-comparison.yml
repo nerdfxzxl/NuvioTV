@@ -1,0 +1,41 @@
+name: Beta 5 APK Binary Comparison
+on:
+  push:
+    branches: [diagnostic/beta5-apk-comparison]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch existing official and source-control APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p apk-audit
+          curl --fail --location --retry 3 'https://github.com/NuvioMedia/NuvioTV/releases/download/1.2.0-beta.5/app-full-universal-release.apk' -o apk-audit/official.apk
+          gh api repos/nerdfxzxl/NuvioTV/actions/artifacts/16287415137/zip > apk-audit/control-download
+          python3 - <<'PY'
+          import pathlib, zipfile, shutil
+          p = pathlib.Path('apk-audit/control-download')
+          with zipfile.ZipFile(p) as z:
+              if 'AndroidManifest.xml' in z.namelist():
+                  shutil.copyfile(p, 'apk-audit/control.apk')
+              else:
+                  names = [n for n in z.namelist() if n.endswith('.apk')]
+                  assert len(names) == 1, names
+                  with z.open(names[0]) as src, open('apk-audit/control.apk','wb') as dst:
+                      shutil.copyfileobj(src,dst)
+          PY
+      - name: Compare APK entries and playback native libraries
+        run: python3 tools/reborn/compare-beta5-apks.py
+      - name: Upload comparison report
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta5-apk-comparison
+          path: apk-audit/report.json
+          if-no-files-found: error
