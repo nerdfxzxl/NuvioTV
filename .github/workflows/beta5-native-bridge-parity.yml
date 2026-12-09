@@ -65,9 +65,10 @@ jobs:
           for abi in ("android-arm64","android-armeabi-v7a","android-x86","android-x86_64"):
               assert (pathlib.Path("DV7/libdovi")/abi/"lib/libdovi.a").is_file(), abi
           PY
+      - uses: android-actions/setup-android@v3
       - name: Set up native toolchain
         run: |
-          sdkmanager "ndk;29.0.14206865" "cmake;3.22.1"
+          sdkmanager --install "ndk;29.0.14206865" "cmake;3.22.1" "platforms;android-36"
       - name: Configure permanent independent signing
         env:
           REBORN_SIGNING_BUNDLE_BASE64: ${{ secrets.REBORN_SIGNING_BUNDLE_BASE64 }}
