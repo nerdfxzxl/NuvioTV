@@ -66,6 +66,8 @@ jobs:
               assert (pathlib.Path("DV7/libdovi")/abi/"lib/libdovi.a").is_file(), abi
           PY
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Set up native toolchain
         run: |
           sdkmanager --install "ndk;29.0.14206865" "cmake;3.22.1" "platforms;android-36"
