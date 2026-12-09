@@ -1,0 +1,75 @@
+name: Untouched NuvioTV Full Release Control
+
+on:
+  push:
+    branches: [diagnostic/untouched-full-release]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: untouched-full-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full-debug-build:
+    name: Build unchanged fullRelease APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Prepare local properties
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
+          LOCAL_DEV_PROPERTIES_BASE64: ${{ secrets.LOCAL_DEV_PROPERTIES_BASE64 }}
+        run: |
+          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
+            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+          else
+            touch local.properties
+          fi
+
+          if [ -n "$LOCAL_DEV_PROPERTIES_BASE64" ]; then
+            printf '%s' "$LOCAL_DEV_PROPERTIES_BASE64" | base64 --decode > local.dev.properties
+          else
+            touch local.dev.properties
+          fi
+
+      - name: Configure permanent independent signing
+        env:
+          REBORN_SIGNING_BUNDLE_BASE64: ${{ secrets.REBORN_SIGNING_BUNDLE_BASE64 }}
+        run: python3 tools/reborn/configure-signing.py
+
+      - name: Verify original application source
+        run: |
+          git diff --exit-code 100632ba5e4240ee6336ac387fb3db362dab6a4e -- app native gradle gradle.properties settings.gradle.kts build.gradle.kts
+          git diff --name-only 100632ba5e4240ee6336ac387fb3db362dab6a4e
+
+      - name: Verify Usenet Android sidecars
+        run: |
+          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
+          python3 native/usenet/scripts/fetch_prebuilts.py
+          python3 native/usenet/scripts/check_prebuilts.py
+
+      - name: Test updater and Usenet and build fullRelease APK
+        run: ./gradlew :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests '*Newznab*' --tests '*NntpProvider*' --tests '*UnplayableReleases*' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests '*PlayerStartupPlaybackPolicyTest' :app:assembleFullRelease --stacktrace
+
+      - name: Upload untouched universal release APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: app/build/outputs/apk/full/release/app-full-universal-release.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
