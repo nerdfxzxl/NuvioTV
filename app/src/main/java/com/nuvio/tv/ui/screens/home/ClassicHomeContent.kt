@@ -258,20 +258,26 @@ fun ClassicHomeContent(
     // Observable version of currentFocusSnapshot.rowKey so BackHandler recomposes
     // when focus moves between CW/Upcoming and catalog rows.
     val activeRowKeyState = remember { mutableStateOf<String?>(null) }
+    val activeItemIndex = remember { mutableIntStateOf(0) }
+    var pendingFirstRow by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingFirstRow) {
+        if (pendingFirstRow != null) {
+            delay(1500)
+            pendingFirstRow = null
+        }
+    }
     val cwPendingScrollToStart = remember { mutableIntStateOf(0) }
     val upcomingPendingScrollToStart = remember { mutableIntStateOf(0) }
     val heroVisibleForBack = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
     val heroFocusRequester = remember { FocusRequester() }
     BackHandler(enabled = rowStyleTarget == null && contentHasFocus.value && run {
         val rowKey = activeRowKeyState.value ?: return@run false
-        val isCwRow = rowKey == "continue_watching" || rowKey == "upcoming_section"
-        val itemIndex = if (isCwRow) cwFocusedIndex.intValue else (rowFocusedItemIndex[rowKey] ?: 0)
-        itemIndex > 0 || heroVisibleForBack
+        activeItemIndex.intValue > 0 || heroVisibleForBack
     }) {
         val rowKey = activeRowKeyState.value ?: return@BackHandler
         val isCw = rowKey == "continue_watching"
         val isUpcoming = rowKey == "upcoming_section"
-        val itemIndex = if (isCw || isUpcoming) cwFocusedIndex.intValue else (rowFocusedItemIndex[rowKey] ?: 0)
+        val itemIndex = activeItemIndex.intValue
         if (itemIndex <= 0 && heroVisibleForBack) {
             scope.launch {
                 columnListState.scrollToItem(0, 0)
@@ -287,13 +293,8 @@ fun ClassicHomeContent(
             currentFocusSnapshot.itemIndex = 0
             if (isCw) cwPendingScrollToStart.intValue++ else upcomingPendingScrollToStart.intValue++
         } else {
-            val listState = rowStates[rowKey]
-            rowFocusedItemIndex[rowKey] = 0
-            currentFocusSnapshot.itemIndex = 0
-            scope.launch {
-                listState?.scrollToItem(0, 0)
-                rowFocusRequesters[rowKey]?.let { runCatching { it.requestFocus() } }
-            }
+            pendingFirstRow = rowKey
+            scope.launch { rowStates[rowKey]?.scrollToItem(0, 0) }
         }
     }
 
@@ -436,6 +437,7 @@ fun ClassicHomeContent(
             currentFocusSnapshot.itemIndex = 0
             currentFocusSnapshot.rowKey = "hero_carousel"
             activeRowKeyState.value = null
+            activeItemIndex.intValue = 0
             if (uiState.classicFocusGradientEnabled) {
                 focusedArtwork = null
             }
@@ -672,7 +674,10 @@ fun ClassicHomeContent(
                 LaunchedEffect(cwPendingScrollToStart.intValue) {
                     if (cwPendingScrollToStart.intValue > 0) {
                         cwListState.scrollToItem(0, 0)
-                        cwRowFocusRequester.let { runCatching { it.requestFocus() } }
+                        for (attempt in 0 until 8) {
+                            withFrameNanos { }
+                            if (runCatching { cwItemFocusRequesters[0]?.requestFocus(FocusDirection.Enter) == true }.getOrDefault(false)) break
+                        }
                         cwPendingScrollToStart.intValue = 0
                     }
                 }
@@ -759,6 +764,7 @@ fun ClassicHomeContent(
                         if (restoringFocus && focusState.focusedRowKey == "continue_watching") restoringFocus = false
                         activeRowKeyState.value = "continue_watching"
                         cwFocusedIndex.intValue = itemIndex
+                        activeItemIndex.intValue = itemIndex
                         onFocusedRowKeyChanged(null)
                         if (uiState.classicFocusGradientEnabled) {
                             focusedArtwork = uiState.continueWatchingItems.getOrNull(itemIndex)
@@ -785,7 +791,10 @@ fun ClassicHomeContent(
                 LaunchedEffect(upcomingPendingScrollToStart.intValue) {
                     if (upcomingPendingScrollToStart.intValue > 0) {
                         upcomingListState.scrollToItem(0, 0)
-                        upcomingRowFocusRequester.let { runCatching { it.requestFocus() } }
+                        for (attempt in 0 until 8) {
+                            withFrameNanos { }
+                            if (runCatching { upcomingItemFocusRequesters[0]?.requestFocus(FocusDirection.Enter) == true }.getOrDefault(false)) break
+                        }
                         upcomingPendingScrollToStart.intValue = 0
                     }
                 }
@@ -864,6 +873,7 @@ fun ClassicHomeContent(
                     focusRequesters = upcomingItemFocusRequesters,
                     rowFocusRequester = upcomingRowFocusRequester,
                     lastFocusedIndexState = lastFocusedUpcomingIndex,
+                    focusedItemIndex = if (restoringFocus && focusState.focusedRowKey == "upcoming_section") focusState.focusedItemIndex else -1,
                     onItemFocused = { itemIndex ->
                         initialFocusClaimed = true
                         currentFocusSnapshot.rowIndex = -1
@@ -872,6 +882,7 @@ fun ClassicHomeContent(
                         if (restoringFocus && focusState.focusedRowKey == "upcoming_section") restoringFocus = false
                         activeRowKeyState.value = "upcoming_section"
                         cwFocusedIndex.intValue = itemIndex
+                        activeItemIndex.intValue = itemIndex
                         onFocusedRowKeyChanged(null)
                         if (uiState.classicFocusGradientEnabled) {
                             focusedArtwork = uiState.upcomingItems.getOrNull(itemIndex)
@@ -930,6 +941,7 @@ fun ClassicHomeContent(
                             (!uiState.continueWatchingEnabled || uiState.continueWatchingItems.isEmpty()) &&
                             index == 0
                     val focusedItemIndex = when {
+                        pendingFirstRow == catalogKey -> 0
                         shouldRestoreFocus -> restoreRebornItemIndex(currentItemKeys, focusState.focusedItemKeyByRow[catalogKey], focusState.focusedItemIndex)
                         shouldInitialFocusFirstCatalogRow -> 0
                         else -> -1
@@ -1002,6 +1014,8 @@ fun ClassicHomeContent(
                                 activeRowKeyState.value = catalogKey
                                 onFocusedRowKeyChanged(catalogKey)
                                 rowFocusedItemIndex[catalogKey] = itemIndex
+                                activeItemIndex.intValue = itemIndex
+                                if (pendingFirstRow == catalogKey && itemIndex == 0) pendingFirstRow = null
                                 currentItemKeys.getOrNull(itemIndex)?.let { rowFocusedItemKeys[catalogKey] = it }
                             }
                         }
@@ -1014,10 +1028,10 @@ fun ClassicHomeContent(
                     // Match by saved row key first, fall back to index
                     val shouldRestoreCollectionFocus = restoringFocus &&
                         matchesRebornSavedRow(focusState.focusedRowKey, focusState.focusedRowIndex, collectionKey, index)
-                    val collectionFocusedItemIndex = if (shouldRestoreCollectionFocus) {
-                        focusState.focusedItemIndex
-                    } else {
-                        -1
+                    val collectionFocusedItemIndex = when {
+                        pendingFirstRow == collectionKey -> 0
+                        shouldRestoreCollectionFocus -> focusState.focusedItemIndex
+                        else -> -1
                     }
                     val listState = rowStates.getOrPut(collectionKey) {
                         LazyListState(
@@ -1052,6 +1066,8 @@ fun ClassicHomeContent(
                             activeRowKeyState.value = collectionKey
                             onFocusedRowKeyChanged(null)
                             rowFocusedItemIndex[collectionKey] = itemIndex
+                            activeItemIndex.intValue = itemIndex
+                            if (pendingFirstRow == collectionKey && itemIndex == 0) pendingFirstRow = null
                             if (uiState.classicFocusGradientEnabled) {
                                 focusedArtwork = homeRow.collection.folders.getOrNull(itemIndex)
                                     ?.toClassicFocusArtwork(uiState.focusedPosterBackdropExpandEnabled)

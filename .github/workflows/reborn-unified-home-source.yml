@@ -91,8 +91,41 @@ jobs:
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
 
+      - name: Configure permanent independent signing
+        env:
+          REBORN_SIGNING_BUNDLE_BASE64: ${{ secrets.REBORN_SIGNING_BUNDLE_BASE64 }}
+        run: python3 tools/reborn/configure-signing.py
+
       - name: Compile and test Home, navigation and playback startup contracts
-        run: ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.ui.screens.home.*' --tests 'com.nuvio.tv.ui.util.PhoneDpadGestureRecognizerTest' --tests 'com.nuvio.tv.ui.util.HeroMetadataFormatterTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*SupabaseAuthSessionTest' --stacktrace
+        run: ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.ui.screens.home.*' --tests 'com.nuvio.tv.ui.util.PhoneDpadGestureRecognizerTest' --tests 'com.nuvio.tv.ui.util.HeroMetadataFormatterTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*SupabaseAuthSessionTest' --tests '*StreamFallbackSession*' --tests '*StreamAutoPlaySelector*' --tests '*StreamRepositoryPluginIsolation*' --tests '*PlayerPlayPauseTest' --tests 'com.nuvio.tv.updater.*' --stacktrace
 
       - name: Verify generated release login configuration (no values printed)
         run: python3 tools/reborn/verify-login-config.py
+
+      - name: Assemble signed Home candidate
+        run: ./gradlew :app:assembleFullRelease --stacktrace
+
+      - name: Verify candidate signatures, native bridge parity and ARM artifacts
+        run: python3 tools/reborn/verify-unified-home-apks.py
+
+      - name: Upload TV ARM32 candidate
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Reborn-home-armeabi-v7a.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload phone ARM64 candidate
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Reborn-home-arm64-v8a.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload universal candidate
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Reborn-home-universal.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
