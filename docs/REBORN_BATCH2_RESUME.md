@@ -1,0 +1,1 @@
+Resume Batch 2 on nerdfxzxl/NuvioTV feature/reborn-unified-home. Read docs/REBORN_BATCH2.md, docs/REBORN_UNIFIED_HOME.md and git log, verify the current head and its Actions jobs. Continue outstanding items only. Preserve official beta.5 playback, native flags, signing and QR secrets. No Detail, selector or player edits. Test before packaging. Report physical results separately.
