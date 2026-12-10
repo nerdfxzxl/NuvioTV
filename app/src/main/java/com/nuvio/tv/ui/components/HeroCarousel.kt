@@ -291,8 +291,8 @@ private fun HeroCarouselSlide(
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
     val context = LocalContext.current
     val density = LocalDensity.current
-    val logoRequestWidthPx = remember(density) {
-        with(density) { 220.dp.roundToPx() }.coerceAtLeast(1)
+    val logoRequestWidthPx = remember(density, legacyPresentation) {
+        with(density) { (if (legacyPresentation) 260.dp else 220.dp).roundToPx() }.coerceAtLeast(1)
     }
     val logoRequestHeightPx = remember(density) { with(density) { 100.dp.roundToPx() }.coerceAtLeast(1) }
 
@@ -385,6 +385,9 @@ private fun HeroCarouselSlide(
                 )
             }
 
+            val metaStyle = if (legacyPresentation) MaterialTheme.typography.labelMedium.copy(
+                fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium
+            ) else MaterialTheme.typography.labelMedium
             if (leadingMetaText.isNotBlank() || trailingMetadata.isNotEmpty() || showImdbInPrimary) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -395,7 +398,7 @@ private fun HeroCarouselSlide(
                     if (leadingMetaText.isNotBlank()) {
                         Text(
                             text = leadingMetaText,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = metaStyle,
                             color = NuvioTheme.colors.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -416,7 +419,7 @@ private fun HeroCarouselSlide(
                                 if (index > 0) HeroCarouselMetaDivider()
                                 Text(
                                     text = value,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = metaStyle,
                                     color = NuvioTheme.colors.TextSecondary,
                                     maxLines = 1
                                 )
@@ -438,7 +441,7 @@ private fun HeroCarouselSlide(
                     HeroAgeRatingStatusBadges(
                         ageRatingBadge = ageRatingBadge,
                         statusBadge = statusBadge,
-                        textStyle = MaterialTheme.typography.labelMedium,
+                        textStyle = metaStyle,
                         contentColor = NuvioTheme.colors.TextPrimary
                     )
                     if (hasMetaBadge && (showImdb || hasMdbListRatings)) HeroCarouselMetaDivider()

@@ -684,7 +684,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         val heroItemsFromSelectedCatalogs = slotShuffled(
             selectedHeroRows, { it.hasHeroArtwork() }, currentHeroOrder
         )
-        val fallbackHeroItemsFromSelectedCatalogs = slotShuffled(
+        val fallbackHeroItemsFromSelectedCatalogs = if (heroItemsFromSelectedCatalogs.isNotEmpty()) emptyList() else slotShuffled(
             selectedHeroRows, { true }, currentHeroOrder
         )
         // When orderedRows is empty (all catalogs disabled), include any
@@ -702,7 +702,7 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
                 nonOrderedRows
             }
         }
-        val fallbackHeroItemsWithArtwork = slotShuffled(
+        val fallbackHeroItemsWithArtwork = if (selectedHeroCatalogSet.isNotEmpty()) emptyList() else slotShuffled(
             allHeroFallbackRows, { it.hasHeroArtwork() }, currentHeroOrder
         )
 

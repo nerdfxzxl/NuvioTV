@@ -22,6 +22,11 @@ out = pathlib.Path("dist")
 out.mkdir(exist_ok=True)
 seen = set()
 certs = set()
+key_cert = subprocess.check_output([
+    "keytool", "-exportcert", "-keystore", os.environ["NUVIO_RELEASE_STORE_FILE"],
+    "-alias", os.environ["NUVIO_RELEASE_KEY_ALIAS"], "-storepass:env", "NUVIO_RELEASE_STORE_PASSWORD"
+])
+expected_signer = hashlib.sha256(key_cert).hexdigest()
 for apk in pathlib.Path("app/build/outputs/apk/full/release").glob("*.apk"):
     with zipfile.ZipFile(apk) as z:
         abis = {n.split("/")[1] for n in z.namelist() if n.startswith("lib/") and n.endswith(".so")}
@@ -47,6 +52,8 @@ for apk in pathlib.Path("app/build/outputs/apk/full/release").glob("*.apk"):
     digest = next((l.split(": ", 1)[1] for l in verify.splitlines() if "certificate SHA-256 digest:" in l), None)
     if not digest:
         raise SystemExit("Missing signer certificate digest")
+    if digest.lower().replace(":", "") != expected_signer:
+        raise SystemExit("APK does not match permanent signing alias")
     certs.add(digest)
     if variant in seen:
         raise SystemExit("Duplicate APK variant")
@@ -57,4 +64,4 @@ for apk in pathlib.Path("app/build/outputs/apk/full/release").glob("*.apk"):
         print(target.name, target.stat().st_size)
 if not {"universal", "armeabi-v7a", "arm64-v8a"} <= seen or len(certs) != 1:
     raise SystemExit("Missing candidate variant or inconsistent signing certificates")
-print("Candidate APK signatures and native bridge sizes verified; physical playback not tested.")
+print("Candidate APK signatures and native bridge hashes verified; physical playback not tested.")

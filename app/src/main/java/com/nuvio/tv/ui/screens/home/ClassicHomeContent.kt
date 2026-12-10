@@ -273,7 +273,7 @@ fun ClassicHomeContent(
     val heroVisibleForBack = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
     val heroFocusRequester = remember { FocusRequester() }
     BackHandler(enabled = rowStyleTarget == null && contentHasFocus.value && run {
-        val rowKey = activeRowKeyState.value ?: return@run false
+        if (activeRowKeyState.value == null) return@run false
         activeItemIndex.intValue > 0 || heroVisibleForBack
     }) {
         val rowKey = activeRowKeyState.value ?: return@BackHandler
@@ -352,7 +352,7 @@ fun ClassicHomeContent(
     var heroDeferTimedOut by remember { mutableStateOf(false) }
     LaunchedEffect(shouldRequestInitialFocus, heroExpected) {
         if (!shouldRequestInitialFocus || !heroExpected) return@LaunchedEffect
-        delay(2000)
+        delay(350)
         heroDeferTimedOut = true
     }
     val deferContentFocus = shouldRequestInitialFocus && !heroResolved && !heroDeferTimedOut
@@ -656,7 +656,7 @@ fun ClassicHomeContent(
                                     uiState.continueWatchingEnabled && uiState.upcomingItems.isNotEmpty() -> "upcoming_section"
                                     else -> visibleRowKeys.firstOrNull()
                                 }
-                                if (firstKey != null) scope.launch {
+                                if (firstKey != null && columnListState.layoutInfo.totalItemsCount > 1) scope.launch {
                                     columnListState.animateScrollToItem(1)
                                     repeat(8) {
                                         withFrameNanos { }
@@ -1125,7 +1125,17 @@ fun ClassicHomeContent(
     }
     rowStyleTarget?.let { target ->
         val style = rowStyleOverrides[target.key] ?: target.initialStyle
+        val activeList = when (target.key) {
+            "continue_watching" -> cwListState
+            "upcoming_section" -> upcomingListState
+            else -> rowStates[target.key]
+        }
+        val anchor = remember(target.key) {
+            activeList?.layoutInfo?.visibleItemsInfo?.firstOrNull { it.index == currentFocusSnapshot.itemIndex }
+                ?.let { with(density) { it.offset.toDp() to it.size.toDp() } }
+        }
         RebornRowStylePanel(
+            anchor = anchor,
             target = target,
             style = style,
             onChange = { updated ->
@@ -1148,7 +1158,6 @@ fun ClassicHomeContent(
             onPosterActions = target.actions?.let { action ->
                 { rowStyleStore.write(target.key, style); rowStyleTarget = null; action() }
             },
-            modifier = Modifier.align(Alignment.CenterEnd)
         )
     }
     }

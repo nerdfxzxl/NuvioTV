@@ -73,6 +73,7 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.ui.theme.NuvioTheme
 import coil3.compose.AsyncImage
+import androidx.compose.ui.unit.sp
 import coil3.request.ImageRequest
 import coil3.request.CachePolicy
 import coil3.request.crossfade
@@ -139,7 +140,7 @@ fun ContentCard(
     // enabled trailer preview still uses the existing backdrop expansion path.
     val sameArtworkExpansion = sameArtworkFocusExpansion &&
         effectivePosterShape == PosterShape.POSTER && !focusedPosterBackdropTrailerEnabled
-    val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled && !sameArtworkExpansion
+    val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled && !sameArtworkExpansion && (!sameArtworkFocusExpansion || focusedPosterBackdropTrailerEnabled)
 
     var isFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
@@ -656,7 +657,18 @@ fun ContentCard(
         // When backdrop expand is enabled, both the labels state and the
         // expanded state share a single Column with a fixed minimum height
         // so the row never shifts vertically during the expand transition.
-        if (showLabels) {
+        if (showLabels && sameArtworkFocusExpansion && !effectiveExpandEnabled) {
+            Column(Modifier.fillMaxWidth().height(37.dp).padding(top = 4.dp, start = 1.dp, end = 1.dp)) {
+                FocusMarqueeText(text = item.name, focused = isFocused,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                    color = Color.White)
+                item.releaseInfo?.let { info ->
+                    FocusMarqueeText(text = info, focused = isFocused,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp, lineHeight = 13.sp),
+                        color = Color.LightGray)
+                }
+            }
+        } else if (showLabels) {
             Box(modifier = Modifier.fillMaxWidth().clipToBounds().graphicsLayer {}) {
             Column(
                 modifier = Modifier

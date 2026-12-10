@@ -279,6 +279,7 @@ fun ContinueWatchingSection(
 
                     ContinueWatchingCard(
                     item = progress,
+                    legacyHome = compactLegacyPresentation,
                     onClick = stableOnClick,
                     onLongPress = stableOnLongPress,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
@@ -472,7 +473,8 @@ fun ContinueWatchingCard(
     isFocused: Boolean = false,
     cornerRadius: Dp = NuvioTheme.radii.md,
     posterTitleOverride: TextStyle? = null,
-    showAiredBadge: Boolean = true
+    showAiredBadge: Boolean = true,
+    legacyHome: Boolean = false
 ) {
     val isPosterStyle = cardStyle == ContinueWatchingCardStyle.POSTER
     val isWideStyle = cardStyle == ContinueWatchingCardStyle.WIDE
@@ -593,10 +595,10 @@ fun ContinueWatchingCard(
     val density = LocalDensity.current
     val artworkWidth = continueWatchingArtworkWidth(cardStyle, cardWidth, imageHeight)
     val requestWidthPx = remember(artworkWidth, density) {
-        with(density) { artworkWidth.roundToPx() }.coerceAtLeast(1)
+        with(density) { artworkWidth.roundToPx() }.coerceAtLeast(1).let { if (legacyHome) ((it + 95) / 96 * 96).coerceAtMost(1152) else it }
     }
     val requestHeightPx = remember(imageHeight, density) {
-        with(density) { imageHeight.roundToPx() }.coerceAtLeast(1)
+        with(density) { imageHeight.roundToPx() }.coerceAtLeast(1).let { if (legacyHome) ((it + 95) / 96 * 96).coerceAtMost(1152) else it }
     }
     val shouldBlur =
         continueWatchingShouldBlur(item, blurUnwatchedEpisodes, effectiveEpisodeThumbnails, usePosterArtwork)
@@ -625,7 +627,7 @@ fun ContinueWatchingCard(
     val imageRequest = remember(effectiveImageModel, requestWidthPx, requestHeightPx, shouldBlur) {
         val builder = ImageRequest.Builder(context)
             .data(effectiveImageModel)
-            .crossfade(true)
+            .crossfade(!legacyHome)
             .memoryCacheKey(
                 continueWatchingImageCacheKey(
                     effectiveImageModel, requestWidthPx, requestHeightPx, shouldBlur

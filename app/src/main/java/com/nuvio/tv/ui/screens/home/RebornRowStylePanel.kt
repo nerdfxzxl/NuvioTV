@@ -8,10 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,12 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.sp
@@ -49,9 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.nuvio.tv.ui.theme.NuvioTheme
 
 internal class RebornRowStyleStore(context: Context) {
     private val prefs = context.getSharedPreferences("reborn_classic_row_styles", Context.MODE_PRIVATE)
@@ -79,9 +72,10 @@ internal fun RebornRowStylePanel(
     onChange: (RebornRowStyle) -> Unit,
     onDismiss: () -> Unit,
     onPosterActions: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    anchor: Pair<Dp, Dp>?
 ) {
     val requester = remember { FocusRequester() }
+    var armed by remember(target.key) { mutableStateOf(false) }
     var cursor by remember(target.key) { mutableIntStateOf(style.mode.ordinal) }
     var original by remember(target.key) { mutableStateOf<RebornRowStyle?>(null) }
     var reset by remember { mutableStateOf(false) }
@@ -149,7 +143,17 @@ internal fun RebornRowStylePanel(
             }
             if (k.action == AndroidKeyEvent.ACTION_UP) {
                 if (sign == direction) direction = 0
-                return@onPreviewKeyEvent code in 19..23 || code == 66 || code == 160
+                if (code == 23 || code == 66 || code == 160) {
+                    if (armed) {
+                        armed = false
+                        direction = 0
+                        if (original == null) activate(cursor)
+                        else if (reset) { onChange(style.withSize(126)); reset = false }
+                        else original = null
+                    }
+                    return@onPreviewKeyEvent true
+                }
+                return@onPreviewKeyEvent code in 19..22
             }
             when (code) {
                 AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_DPAD_UP -> {
@@ -165,19 +169,18 @@ internal fun RebornRowStylePanel(
                     }
                 }
                 AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (k.repeatCount == 0) {
-                        direction = 0
-                        if (original == null) activate(cursor)
-                        else if (reset) { onChange(style.withSize(126)); reset = false }
-                        else original = null
-                    }
+                    if (k.repeatCount == 0) armed = true
                 }
                 else -> return@onPreviewKeyEvent false
             }
             true
         }.focusable().pointerInput(Unit) { detectTapGestures { } }) {
         if (original == null) {
-            Column(Modifier.align(Alignment.CenterEnd).padding(end = 24.dp).width(180.dp)
+            val left = if (anchor == null) 756.dp else {
+                val right = anchor.first + anchor.second + 9.dp
+                (if (right <= 756.dp) right else anchor.first - 189.dp).coerceIn(24.dp, 756.dp)
+            }
+            Column(Modifier.align(Alignment.CenterStart).offset(x = left).width(180.dp)
                 .background(surface, RoundedCornerShape(16.dp)).padding(5.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(target.title, Modifier.padding(7.dp), color = Color.LightGray,

@@ -7,6 +7,16 @@ import javax.imageio.ImageIO;
 class RebornBrand {
     public static void main(String[] args) throws Exception {
         Path source = Path.of("app/src/main/res");
+        try (var values = Files.newDirectoryStream(source, "values*")) {
+            for (var dir : values) {
+                Path strings = dir.resolve("strings.xml");
+                if (!Files.exists(strings) || !Files.readString(strings).contains("name=\"app_name\"")) continue;
+                Path overlay = Path.of("app/src/fullRelease/res").resolve(dir.getFileName());
+                Files.createDirectories(overlay);
+                Files.writeString(overlay.resolve("brand.xml"),
+                    "<resources><string name=\"app_name\">Nuvio Reborn</string></resources>");
+            }
+        }
         int count = 0;
         try (var paths = Files.walk(source)) {
             for (Path path : paths.filter(p -> p.getFileName().toString()
@@ -27,6 +37,10 @@ class RebornBrand {
                 int artH = h - band - h/12, artW = Math.round(w * (float)artH/h);
                 g.drawImage(icon,(w-artW)/2,0,artW,artH,null);
                 int y = artH;
+                if (!word && !square) {
+                    g.drawImage(icon,0,0,w,h,null);
+                    y = h - band - h/16;
+                }
                 Font font = new Font("SansSerif", Font.BOLD, band);
                 var box = font.createGlyphVector(g.getFontRenderContext(),"REBORN").getVisualBounds();
                 double scale = Math.min(.70*h/box.getWidth() * (square ? 1 : 1.55), band*.72/box.getHeight());
