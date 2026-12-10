@@ -240,7 +240,7 @@ fun HeroCarousel(
         Row(
             modifier = Modifier
                 .align(if (legacyPresentation) Alignment.BottomEnd else Alignment.BottomCenter)
-                .padding(bottom = if (legacyPresentation) 52.dp else NuvioTheme.spacing.lg, end = if (legacyPresentation) 28.dp else 0.dp),
+                .padding(bottom = if (legacyPresentation) 52.dp else NuvioTheme.spacing.lg, end = if (legacyPresentation) 52.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (legacyPresentation) 4.dp else NuvioTheme.spacing.sm)
         ) {
@@ -357,7 +357,7 @@ private fun HeroCarouselSlide(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = if (legacyPresentation) 26.dp else NuvioTheme.spacing.xxxl, bottom = if (legacyPresentation) 52.dp else NuvioTheme.spacing.xxxl, end = if (legacyPresentation) 26.dp else NuvioTheme.spacing.xxxl)
+                .padding(start = if (legacyPresentation) 52.dp else NuvioTheme.spacing.xxxl, bottom = if (legacyPresentation) 52.dp else NuvioTheme.spacing.xxxl, end = if (legacyPresentation) 26.dp else NuvioTheme.spacing.xxxl)
                 .fillMaxWidth(if (legacyPresentation) 0.37f else 0.42f),
             verticalArrangement = Arrangement.spacedBy(if (legacyPresentation) 7.dp else NuvioTheme.spacing.sm)
         ) {
@@ -454,7 +454,7 @@ private fun HeroCarouselSlide(
             item.description?.takeIf { it.isNotBlank() }?.let { description ->
                 AutoScrollingText(
                     text = description,
-                    style = (if (legacyPresentation) MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp) else MaterialTheme.typography.bodyMedium).copy(
+                    style = (if (legacyPresentation) MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp, lineHeight = 15.sp) else MaterialTheme.typography.bodyMedium).copy(
                         textDirection = description.contentTextDirection()
                     ),
                     color = NuvioTheme.colors.TextPrimary,

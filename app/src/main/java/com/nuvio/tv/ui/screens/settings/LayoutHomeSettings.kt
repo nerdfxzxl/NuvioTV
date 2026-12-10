@@ -62,13 +62,13 @@ internal fun LayoutHomeLayoutSection(
             .settingsOptionRow(firstHomeLayoutFocusRequester),
         horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
-        listOf(HomeLayout.MODERN, HomeLayout.GRID, HomeLayout.CLASSIC).forEachIndexed { index, layout ->
+        listOf(HomeLayout.CLASSIC).forEachIndexed { index, layout ->
             LayoutCard(
                 layout = layout,
                 isSelected = uiState.selectedLayout == layout,
                 onClick = { onEvent(LayoutSettingsEvent.SelectLayout(layout)) },
                 modifier = Modifier
-                    .weight(1f)
+                    .size(width = 220.dp, height = 150.dp)
                     .then(if (index == 0) Modifier.focusRequester(firstHomeLayoutFocusRequester) else Modifier)
             )
         }

@@ -51,6 +51,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1274,6 +1275,8 @@ open class MainActivity : ComponentActivity() {
                             hasSelectedProfileThisSession = false
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
+                            RebornHomeViewport(enabled = currentRoute == Screen.Home.route &&
+                                LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
                             CompositionLocalProvider(LocalNavViewModelStoreOwner provides navViewModelStoreOwner) {
                                 if (modernSidebarEnabled) {
                                     ModernSidebarScaffold(
@@ -1316,6 +1319,7 @@ open class MainActivity : ComponentActivity() {
                                         onExitApp = handleExitApp
                                     )
                                 }
+                            }
                             }
 
                             val autoNextOverlay by externalPlaybackTracker.autoNextOverlay.collectAsState()
@@ -1589,6 +1593,39 @@ private fun SidebarFocusRecoveryEffect(
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
+/**
+ * A single 16:9 viewport shared by the existing sidebar and NavHost.
+ * Keep the same composition/host on all destinations; only Home uses this
+ * coordinate system. Other destinations retain their original density and bounds.
+ */
+@Composable
+private fun RebornHomeViewport(enabled: Boolean, content: @Composable () -> Unit) {
+    val originalDensity = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize().then(if (enabled) Modifier.background(Color.Black) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        val fit = if (enabled) com.nuvio.tv.ui.screens.home.RebornHomeGeometry.fit(maxWidth.value, maxHeight.value) else null
+        val viewportDensity = if (fit != null) Density(originalDensity.density * fit.scale, 1f) else originalDensity
+        val viewportConfiguration = remember(configuration, viewportDensity, fit) {
+            if (fit == null) configuration else Configuration(configuration).apply {
+                screenWidthDp = 960
+                screenHeightDp = 540
+                smallestScreenWidthDp = 540
+                densityDpi = (viewportDensity.density * 160f).toInt()
+            }
+        }
+        Box(modifier = if (fit == null) Modifier.fillMaxSize() else Modifier.width(fit.width.dp).height(fit.height.dp)) {
+            CompositionLocalProvider(
+                LocalDensity provides viewportDensity,
+                LocalConfiguration provides viewportConfiguration,
+                content = content
+            )
+        }
+    }
+}
+
 @Composable
 private fun LegacySidebarScaffold(
     longPressBackHeld: MutableState<Boolean>,
@@ -1822,7 +1859,7 @@ private fun LegacySidebarScaffold(
             targetValue = if (sidebarCollapsed) {
                 NuvioTheme.spacing.none
             } else {
-                NuvioLayout.tokens.sidebarContentOffset
+                if (currentRoute == Screen.Home.route) 72.dp else NuvioLayout.tokens.sidebarContentOffset
             },
             animationSpec = tween(NuvioMotion.tokens.durations.medium),
             label = "rootContentInset"

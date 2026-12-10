@@ -163,14 +163,8 @@ class LayoutPreferenceDataStore @Inject constructor(
     private fun positiveOrDefault(value: Int?, defaultValue: Int): Int =
         value?.takeIf { it > 0 } ?: defaultValue
 
-    val selectedLayout: Flow<HomeLayout> = profileFlow { prefs ->
-        val layoutName = prefs[layoutKey] ?: HomeLayout.CLASSIC.name
-        try {
-            HomeLayout.valueOf(layoutName)
-        } catch (e: IllegalArgumentException) {
-            HomeLayout.MODERN
-        }
-    }
+    // Existing profile settings remain stored, but Reborn has one Home renderer.
+    val selectedLayout: Flow<HomeLayout> = profileFlow { HomeLayout.CLASSIC }
 
     val continueWatchingEnabled: Flow<Boolean> = profileFlow { prefs ->
         prefs[continueWatchingEnabledKey] ?: true
@@ -537,16 +531,7 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setLayout(layout: HomeLayout) {
         store().edit { prefs ->
-            val hadChosenLayout = prefs[hasChosenKey] ?: false
-            prefs[layoutKey] = layout.name
-            if (
-                layout == HomeLayout.MODERN &&
-                !hadChosenLayout &&
-                prefs[focusedPosterBackdropTrailerPlaybackTargetKey] == null
-            ) {
-                prefs[focusedPosterBackdropTrailerPlaybackTargetKey] =
-                    FocusedPosterTrailerPlaybackTarget.HERO_MEDIA.name
-            }
+            prefs[layoutKey] = HomeLayout.CLASSIC.name
             prefs[hasChosenKey] = true
         }
     }

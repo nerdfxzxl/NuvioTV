@@ -126,12 +126,12 @@ fun ContentCard(
     }
     val baseCardWidth = when (effectivePosterShape) {
         PosterShape.POSTER -> posterCardStyle.width
-        PosterShape.LANDSCAPE -> posterCardStyle.height
+        PosterShape.LANDSCAPE -> if (sameArtworkFocusExpansion) posterCardStyle.height * (159f / 161f) else posterCardStyle.height
         PosterShape.SQUARE -> 170.dp
     }
     val baseCardHeight = when (effectivePosterShape) {
         PosterShape.POSTER -> posterCardStyle.height
-        PosterShape.LANDSCAPE -> posterCardStyle.height / PosterShape.LANDSCAPE.aspectRatio()
+        PosterShape.LANDSCAPE -> if (sameArtworkFocusExpansion) posterCardStyle.height * (91.45f / 161f) else posterCardStyle.height / PosterShape.LANDSCAPE.aspectRatio()
         PosterShape.SQUARE -> 170.dp
     }
     // Landscape cards are already 16:9 — expanded width equals base width (no size change).

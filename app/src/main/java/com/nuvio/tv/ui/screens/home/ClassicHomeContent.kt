@@ -133,8 +133,8 @@ fun ClassicHomeContent(
             height = LEGACY_POSTER_HEIGHT
         )
     }
-    val classicLandscapeCatalogWidth = classicCatalogPosterCardStyle.height
-    val classicLandscapeCatalogHeight = classicLandscapeCatalogWidth / (16f / 9f)
+    val classicLandscapeCatalogWidth = 159.dp
+    val classicLandscapeCatalogHeight = 91.45.dp
     val globalLandscape = LocalLandscapePosterMode.current
     val classicContinueWatchingCardWidth = remember(classicCatalogPosterCardStyle, classicSecondaryPosterCardStyle, uiState.continueWatchingCardStyle, globalLandscape) {
         when (uiState.continueWatchingCardStyle) {
@@ -158,9 +158,9 @@ fun ClassicHomeContent(
     }
 
     // Nested prefetch: when LazyColumn prefetches a row ahead of scrolling,
-    // pre-compose up to 2 ContentCards in its nested LazyRow across multiple frames.
+    // pre-compose one ContentCard per nested row; bound work on low-RAM TVs.
     // This spreads the composition work and prevents frame spikes when a new row scrolls in.
-    val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
+    val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 1) }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
