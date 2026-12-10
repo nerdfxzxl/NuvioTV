@@ -113,7 +113,6 @@ fun ContentCard(
     onLongPress: (() -> Unit)? = null,
     onClick: () -> Unit = {},
     sameArtworkFocusExpansion: Boolean = false,
-    pushFocusNeighbors: Boolean = false,
     instantFocusExpansion: Boolean = false
 ) {
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
@@ -160,20 +159,6 @@ fun ContentCard(
 
     val isPlaceholderItem = item.poster == PLACEHOLDER_IMAGE_URL
     val enlargePoster = sameArtworkExpansion && focusedPosterBackdropExpandEnabled && !isPlaceholderItem
-    // Reserve space only when explicitly requested. The original artwork is still measured
-    // at its base dimensions and enlarged by the graphics layer, not a larger image request.
-    val neighborPadding = if (enlargePoster && pushFocusNeighbors) {
-        val target = if (isFocused) baseCardWidth * 0.06f else 0.dp
-        if (instantFocusExpansion) target else {
-            val padding by animateDpAsState(
-                targetValue = target,
-                animationSpec = tween(durationMillis = if (isFocused) 300 else 150),
-                label = "posterNeighborSpacing"
-            )
-            padding
-        }
-    } else 0.dp
-
     if (effectiveExpandEnabled && !isPlaceholderItem) {
         LaunchedEffect(
             focusedPosterBackdropExpandDelaySeconds,
@@ -256,7 +241,6 @@ fun ContentCard(
     Column(
         horizontalAlignment = Alignment.Start,
         modifier = modifier
-            .padding(horizontal = neighborPadding)
             .width(animatedCardWidth)
             .zIndex(if (sameArtworkExpansion && isFocused) 1f else 0f)
             .recompositionHighlighter()
@@ -274,16 +258,19 @@ fun ContentCard(
         } else {
             baseCardWidth
         }
-        val requestWidthPx = remember(imageRequestCardWidth, density) {
+        val rawWidth = remember(imageRequestCardWidth, density) {
             with(density) { imageRequestCardWidth.roundToPx() }.coerceAtLeast(1)
         }
         val logoRequestWidthPx = remember(maxRequestCardWidth, density) {
             with(density) { maxRequestCardWidth.roundToPx() }.coerceAtLeast(1)
         }
-        val requestHeightPx = remember(baseCardHeight, density) {
+        val rawHeight = remember(baseCardHeight, density) {
             with(density) { baseCardHeight.roundToPx() }.coerceAtLeast(1)
         }
 
+        // Reuse a bounded decode size across live slider steps and focus changes.
+        val requestWidthPx = if (sameArtworkFocusExpansion) ((rawWidth + 95) / 96 * 96).coerceAtMost(1152) else rawWidth
+        val requestHeightPx = if (sameArtworkFocusExpansion) ((rawHeight + 95) / 96 * 96).coerceAtMost(1152) else rawHeight
         val alwaysBackdropWithLogo = LocalAlwaysBackdropWithLogo.current
         val effectiveLandscapePoster = if (globalLandscape && alwaysBackdropWithLogo) null else item.landscapePoster
 
@@ -300,8 +287,8 @@ fun ContentCard(
         } else {
             item.poster
         }
-        val revalidationKey = com.nuvio.tv.core.image.rememberImageRevalidationKey(imageUrl)
-        val imageModel = remember(imageUrl, requestWidthPx, requestHeightPx, revalidationKey) {
+        val revalidationKey = if (isPlaceholderItem) 0 else com.nuvio.tv.core.image.rememberImageRevalidationKey(imageUrl)
+        val imageModel = if (isPlaceholderItem) null else remember(imageUrl, requestWidthPx, requestHeightPx, revalidationKey) {
             val builder = ImageRequest.Builder(context)
                 .data(imageUrl)
                 .crossfade(!sameArtworkFocusExpansion)
@@ -321,7 +308,7 @@ fun ContentCard(
         val logoRequestHeightPx = remember(density) {
             with(density) { NuvioTheme.spacing.xxxl.roundToPx() }
         }
-        val logoModel = remember(item.logo, logoRequestWidthPx, logoRequestHeightPx) {
+        val logoModel = if (sameArtworkExpansion) null else remember(item.logo, logoRequestWidthPx, logoRequestHeightPx) {
             item.logo?.let { logoUrl ->
                 ImageRequest.Builder(context)
                     .data(logoUrl)
@@ -419,8 +406,9 @@ fun ContentCard(
                 border = NuvioTheme.focusRing.border(posterCardStyle.focusedBorderWidth),
                 shape = cardShape
             ),
-            focusedScale = if (enlargePoster) 1.12f else posterCardStyle.focusedScale,
-            instantFocusScale = enlargePoster && instantFocusExpansion
+            focusedScale = if (enlargePoster) 1.14f else posterCardStyle.focusedScale,
+            instantFocusScale = enlargePoster && instantFocusExpansion,
+            homeFocusMotion = sameArtworkFocusExpansion
         ) {
             Box(
                 modifier = Modifier
@@ -435,7 +423,12 @@ fun ContentCard(
             ) {
                 var artworkReady by remember(imageUrl) { mutableStateOf(false) }
                 val isPlaceholderItem = imageUrl == PLACEHOLDER_IMAGE_URL
-                if (isPlaceholderItem) {
+                // Never evict an already displayed image on a hold. Newly composed
+                // cells keep their footprint until fast navigation settles.
+                val fast = com.nuvio.tv.ui.screens.home.LocalFastScrollActive.current
+                val admitted = remember(imageUrl) { mutableStateOf(!sameArtworkFocusExpansion || !fast.value) }
+                if (!admitted.value && !fast.value) androidx.compose.runtime.SideEffect { admitted.value = true }
+                if (isPlaceholderItem || !admitted.value) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -459,7 +452,7 @@ fun ContentCard(
                     MonochromePosterPlaceholder(contentDescription = item.name)
                 }
 
-                if (sameArtworkFocusExpansion && !artworkReady && !item.id.startsWith("__placeholder_") && item.name.isNotBlank()) {
+                if (sameArtworkFocusExpansion && admitted.value && !artworkReady && !item.id.startsWith("__placeholder_") && item.name.isNotBlank()) {
                     Text(item.name, modifier = Modifier.align(Alignment.Center).padding(8.dp),
                         textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         color = Color.LightGray, style = MaterialTheme.typography.bodySmall)

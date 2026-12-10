@@ -97,8 +97,8 @@ fun CollectionRowSection(
     onCustomizeRow: (() -> Unit)? = null,
     compactLegacyPresentation: Boolean = false
 ) {
-    val rowInset = if (compactLegacyPresentation) 26.dp else NuvioTheme.spacing.xxxl
-    val rowGap = if (compactLegacyPresentation) 10.dp else NuvioTheme.spacing.lg
+    val rowInset = if (compactLegacyPresentation) 124.dp else NuvioTheme.spacing.xxxl
+    val rowGap = if (compactLegacyPresentation) 12.dp else NuvioTheme.spacing.lg
     val currentOnFolderClick by rememberUpdatedState(onFolderClick)
     val currentOnItemFocused by rememberUpdatedState(onItemFocused)
     val currentOnFolderFocused by rememberUpdatedState(onFolderFocused)

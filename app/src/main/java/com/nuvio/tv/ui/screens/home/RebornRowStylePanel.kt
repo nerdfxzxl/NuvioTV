@@ -41,8 +41,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -76,128 +81,151 @@ internal fun RebornRowStylePanel(
     onPosterActions: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    val first = remember { FocusRequester() }
-    var keyReady by remember(target.key) { mutableStateOf(false) }
-    BackHandler(onBack = onDismiss)
-    LaunchedEffect(target.key) { first.requestFocus() }
-
-    // Keep this overlay in the activity window so phone gestures still reach the D-pad dispatcher.
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
-        .pointerInput(Unit) { detectTapGestures { } }) {
-        Column(
-            modifier = modifier
-                .padding(24.dp)
-                .widthIn(max = 440.dp)
-                .fillMaxWidth()
-                .background(Color(0xFF141414), RoundedCornerShape(18.dp))
-                .padding(20.dp)
-                .verticalScroll(rememberScrollState())
-                .focusProperties { onExit = { cancelFocusChange() } }
-                .focusGroup()
-                .onPreviewKeyEvent { event ->
-                    val native = event.nativeKeyEvent
-                    val select = native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
-                        native.keyCode == AndroidKeyEvent.KEYCODE_ENTER ||
-                        native.keyCode == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
-                    if (select && native.action == AndroidKeyEvent.ACTION_DOWN && native.repeatCount == 0) keyReady = true
-                    select && !keyReady
-                },
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Row style", style = MaterialTheme.typography.titleLarge)
-            Text(target.title, style = MaterialTheme.typography.bodyMedium, color = Color.LightGray)
-            RebornRowMode.entries.forEachIndexed { index, mode ->
-                val label = when (mode) {
-                    RebornRowMode.PORTRAIT -> "Portrait"
-                    RebornRowMode.LANDSCAPE -> "Landscape"
-                    RebornRowMode.LARGE -> "Large"
-                }
-                Button(
-                    onClick = { onChange(style.copy(mode = mode)) },
-                    modifier = Modifier.phoneTap { onChange(style.copy(mode = mode)) }.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(first) else Modifier),
-                    colors = ButtonDefaults.colors(
-                        containerColor = if (style.mode == mode) Color(0xFF454545) else Color(0xFF252525),
-                        contentColor = Color.White
-                    )
-                ) { Text(if (style.mode == mode) "$label  ✓" else label) }
-            }
-            Text("Size  ${style.size}%", style = MaterialTheme.typography.titleMedium)
-            RebornRowSizeSlider(style.size, onValue = { onChange(style.withSize(it)) })
-            if (target.supportsPosterExpansion) {
-            Button(
-                onClick = { onChange(style.copy(pushNeighbors = !style.pushNeighbors)) },
-                modifier = Modifier.phoneTap { onChange(style.copy(pushNeighbors = !style.pushNeighbors)) }.fillMaxWidth()
-            ) { Text("Push neighbors: " + if (style.pushNeighbors) "On" else "Off") }
-            Button(
-                onClick = { onChange(style.copy(instantExpansion = !style.instantExpansion)) },
-                modifier = Modifier.phoneTap { onChange(style.copy(instantExpansion = !style.instantExpansion)) }.fillMaxWidth()
-            ) { Text("Instant enlargement: " + if (style.instantExpansion) "On" else "Off") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onChange(style.withSize(100)) }, modifier = Modifier.phoneTap { onChange(style.withSize(100)) }) { Text("Reset") }
-                Button(onClick = onDismiss, modifier = Modifier.phoneTap(onClick = onDismiss)) { Text("Done") }
-            }
-            if (onPosterActions != null) {
-                Button(onClick = onPosterActions, modifier = Modifier.phoneTap(onClick = onPosterActions).fillMaxWidth()) { Text(target.actionsLabel) }
+    val requester = remember { FocusRequester() }
+    var cursor by remember(target.key) { mutableIntStateOf(style.mode.ordinal) }
+    var original by remember(target.key) { mutableStateOf<RebornRowStyle?>(null) }
+    var reset by remember { mutableStateOf(false) }
+    var direction by remember { mutableIntStateOf(0) }
+    val live by rememberUpdatedState(style)
+    val update by rememberUpdatedState(onChange)
+    val labels = buildList {
+        addAll(listOf("Portrait", "Landscape", "Large", "Adjust size"))
+        if (target.supportsPosterExpansion) addAll(listOf("Push neighbors", "Instant enlargement"))
+        if (onPosterActions != null) add(target.actionsLabel)
+        add("Done")
+    }
+    fun back() {
+        direction = 0
+        val previous = original
+        if (previous == null) onDismiss() else {
+            onChange(previous)
+            original = null
+        }
+    }
+    fun activate(i: Int) {
+        cursor = i
+        when {
+            i < 3 -> onChange(style.copy(mode = RebornRowMode.entries[i]))
+            i == 3 -> { original = style; reset = false }
+            i == labels.lastIndex -> onDismiss()
+            target.supportsPosterExpansion && i == 4 -> onChange(style.copy(pushNeighbors = !style.pushNeighbors))
+            target.supportsPosterExpansion && i == 5 -> onChange(style.copy(instantExpansion = !style.instantExpansion))
+            else -> onPosterActions?.invoke()
+        }
+    }
+    BackHandler { back() }
+    LaunchedEffect(target.key) { requester.requestFocus() }
+    LaunchedEffect(direction) {
+        val sign = direction
+        if (sign == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        val start = withFrameNanos { it }
+        var last = start
+        var remainder = 0f
+        while (direction == sign) {
+            val now = withFrameNanos { it }
+            val velocity = 24f + 206f * ((now - start) / 900000000f).coerceIn(0f, 1f)
+            remainder += velocity * (now - last).coerceAtMost(50000000L) / 1e9f
+            last = now
+            val delta = remainder.toInt()
+            if (delta > 0) {
+                remainder -= delta
+                update(live.withSize(live.size + sign * delta))
             }
         }
     }
-}
-
-@Composable
-private fun RebornRowSizeSlider(value: Int, onValue: (Int) -> Unit) {
-    val currentValue by rememberUpdatedState(value)
-    val currentOnValue by rememberUpdatedState(onValue)
-    var focused by remember { mutableStateOf(false) }
-    val min = RebornRowStyle.MIN_SIZE
-    val max = RebornRowStyle.MAX_SIZE
-    val fraction = ((value - min).toFloat() / (max - min)).coerceIn(0f, 1f)
-    Box(
-        modifier = Modifier.fillMaxWidth().height(42.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .onPreviewKeyEvent { event ->
-                val native = event.nativeKeyEvent
-                val direction = when (native.keyCode) {
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> -1
-                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> 1
-                    else -> 0
+    val surface = Color(0xF51A1A1C)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (original == null) .28f else .06f))
+        .focusRequester(requester)
+        .onFocusChanged { if (!it.isFocused) direction = 0 }
+        .onPreviewKeyEvent { event ->
+            val k = event.nativeKeyEvent
+            val code = k.keyCode
+            if (code == AndroidKeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
+            val sign = when (code) {
+                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> -1
+                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                else -> 0
+            }
+            if (k.action == AndroidKeyEvent.ACTION_UP) {
+                if (sign == direction) direction = 0
+                return@onPreviewKeyEvent code in 19..23 || code == 66 || code == 160
+            }
+            when (code) {
+                AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                    direction = 0
+                    val up = code == AndroidKeyEvent.KEYCODE_DPAD_UP
+                    if (original != null) reset = up
+                    else cursor = (cursor + if (up) -1 else 1).coerceIn(0, labels.lastIndex)
                 }
-                if (direction == 0) false
-                else {
-                    if (native.action == AndroidKeyEvent.ACTION_DOWN) {
-                        currentOnValue((currentValue + direction * RebornRowStyle.step(native.repeatCount)).coerceIn(min, max))
+                AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (k.repeatCount == 0 && original != null && !reset) {
+                        onChange(style.withSize(style.size + sign))
+                        direction = sign
                     }
-                    true
                 }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val amount = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    currentOnValue((min + amount * (max - min)).toInt())
-                }
-            }
-            .pointerInput(Unit) {
-                fun adjust(x: Float) {
-                    val amount = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    currentOnValue((min + amount * (max - min)).toInt())
-                }
-                detectHorizontalDragGestures(
-                    onDragStart = { adjust(it.x) },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        adjust(change.position.x)
+                AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (k.repeatCount == 0) {
+                        direction = 0
+                        if (original == null) activate(cursor)
+                        else if (reset) { onChange(style.withSize(126)); reset = false }
+                        else original = null
                     }
-                )
+                }
+                else -> return@onPreviewKeyEvent false
             }
-            .focusable()
-            .border(1.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(Color.DarkGray, RoundedCornerShape(2.dp)))
-        Box(Modifier.fillMaxWidth(fraction).height(3.dp).background(Color.White, RoundedCornerShape(2.dp)))
-        Box(Modifier.fillMaxWidth(fraction)) {
-            Box(Modifier.align(Alignment.CenterEnd).size(10.dp).background(Color.White, RoundedCornerShape(5.dp)))
+            true
+        }.focusable().pointerInput(Unit) { detectTapGestures { } }) {
+        if (original == null) {
+            Column(Modifier.align(Alignment.CenterEnd).padding(end = 24.dp).width(180.dp)
+                .background(surface, RoundedCornerShape(16.dp)).padding(5.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(target.title, Modifier.padding(7.dp), color = Color.LightGray,
+                    fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                labels.forEachIndexed { i, label ->
+                    val ink = if (cursor == i) Color.Black else Color.White
+                    Row(Modifier.fillMaxWidth().height(24.dp)
+                        .background(if (cursor == i) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
+                        .phoneTap { activate(i) }.padding(horizontal = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (i < 3) Box(Modifier.width(16.dp), contentAlignment = Alignment.CenterStart) {
+                            Box(Modifier.size(listOf(7,12,10)[i].dp, listOf(11,7,13)[i].dp)
+                                .border(1.dp, ink, RoundedCornerShape(1.dp)))
+                        }
+                        Text(label, Modifier.weight(1f), fontSize = 10.sp, color = ink, maxLines = 1)
+                        val mark = when {
+                            i == style.mode.ordinal -> "✓"
+                            i == 3 -> "${style.size} dp"
+                            target.supportsPosterExpansion && i == 4 && style.pushNeighbors -> "✓"
+                            target.supportsPosterExpansion && i == 5 && style.instantExpansion -> "✓"
+                            else -> ""
+                        }
+                        Text(mark, fontSize = 10.sp, color = ink)
+                    }
+                }
+            }
+        } else {
+            val max = RebornRowStyle.maxSize(style.mode)
+            fun fraction(n: Int) = (n - 72f) / (max - 72f)
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
+                .width(468.dp).height(161.dp).background(surface, RoundedCornerShape(15.dp))) {
+                Text("${style.size} dp", Modifier.offset(20.dp, 10.dp), color = Color.White,
+                    fontWeight = FontWeight.Medium, fontSize = 65.sp, lineHeight = 78.sp)
+                Box(Modifier.align(Alignment.TopEnd).padding(18.dp).size(24.dp)
+                    .background(if (reset) Color.White else Color.Transparent, RoundedCornerShape(50))
+                    .phoneTap { onChange(style.withSize(126)) }, contentAlignment = Alignment.Center) {
+                    Text("↺", color = if (reset) Color.Black else Color.White, fontSize = 16.sp)
+                }
+                Text("−", Modifier.offset(18.dp, 101.dp), color = Color.White, fontSize = 16.sp)
+                Text("+", Modifier.offset(434.dp, 101.dp), color = Color.White, fontSize = 16.sp)
+                Box(Modifier.offset(44.dp, 112.dp).width(380.dp).height(4.dp).background(Color(0xFF4D4D4D))) {
+                    Box(Modifier.fillMaxWidth(fraction(style.size)).height(4.dp).background(Color(0xFFE8BA6B)))
+                    Box(Modifier.offset((380 * fraction(126)).dp, (-1).dp).size(1.dp, 6.dp).background(Color.White))
+                }
+                Text("72", Modifier.offset(44.dp,124.dp), color = Color.LightGray, fontSize = 9.sp)
+                Text("default 126 dp", Modifier.offset((14 + 380 * fraction(126)).dp,124.dp), color = Color.LightGray, fontSize = 9.sp)
+                Text("$max", Modifier.offset(406.dp,124.dp), color = Color.LightGray, fontSize = 9.sp)
+            }
         }
     }
 }

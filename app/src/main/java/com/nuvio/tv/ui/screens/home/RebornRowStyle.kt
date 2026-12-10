@@ -4,9 +4,9 @@ internal enum class RebornRowMode { PORTRAIT, LANDSCAPE, LARGE }
 
 internal data class RebornRowStyle(
     val mode: RebornRowMode = RebornRowMode.PORTRAIT,
-    val portrait: Int = 100,
-    val landscape: Int = 100,
-    val large: Int = 100,
+    val portrait: Int = DEFAULT_SIZE,
+    val landscape: Int = DEFAULT_SIZE,
+    val large: Int = DEFAULT_SIZE,
     val pushNeighbors: Boolean = false,
     val instantExpansion: Boolean = false
 ) {
@@ -15,10 +15,10 @@ internal data class RebornRowStyle(
         RebornRowMode.LANDSCAPE -> landscape
         RebornRowMode.LARGE -> large
     }
-    val scale: Float get() = size / 100f * if (mode == RebornRowMode.LARGE) 1.2f else 1f
+    val scale: Float get() = size / DEFAULT_SIZE.toFloat()
 
     fun withSize(value: Int): RebornRowStyle {
-        val clamped = value.coerceIn(MIN_SIZE, MAX_SIZE)
+        val clamped = value.coerceIn(MIN_SIZE, maxSize(mode))
         return when (mode) {
             RebornRowMode.PORTRAIT -> copy(portrait = clamped)
             RebornRowMode.LANDSCAPE -> copy(landscape = clamped)
@@ -29,13 +29,18 @@ internal data class RebornRowStyle(
     fun encode(): String = listOf(mode.name, portrait, landscape, large, pushNeighbors, instantExpansion).joinToString("|")
 
     companion object {
-        const val MIN_SIZE = 75
-        const val MAX_SIZE = 130
+        const val MIN_SIZE = 72
+        const val DEFAULT_SIZE = 126
+        fun maxSize(mode: RebornRowMode) = when (mode) {
+            RebornRowMode.PORTRAIT -> 300
+            RebornRowMode.LANDSCAPE -> 260
+            RebornRowMode.LARGE -> 340
+        }
         fun decode(raw: String?): RebornRowStyle {
             val parts = raw?.split('|') ?: return RebornRowStyle()
             if (parts.size != 4 && parts.size != 6) return RebornRowStyle()
             val mode = RebornRowMode.entries.firstOrNull { it.name == parts[0] } ?: RebornRowMode.PORTRAIT
-            fun size(index: Int) = (parts[index].toIntOrNull() ?: 100).coerceIn(MIN_SIZE, MAX_SIZE)
+            fun size(index: Int) = (parts[index].toIntOrNull() ?: DEFAULT_SIZE).coerceIn(MIN_SIZE, maxSize(RebornRowMode.entries[index - 1]))
             return RebornRowStyle(mode, size(1), size(2), size(3),
                 parts.getOrNull(4) == "true", parts.getOrNull(5) == "true")
         }

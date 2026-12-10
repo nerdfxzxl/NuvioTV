@@ -221,6 +221,7 @@ fun HeroCarousel(
                 mdbListRatingOrder = mdbListRatingOrder,
                 descriptionAutoScrollEnabled = descriptionAutoScrollEnabled,
                 legacyPresentation = legacyPresentation,
+                heroFocused = isFocused,
                 onDescriptionScrollHoldChanged = { hold ->
                     // A slide can only clear its own hold, so the outgoing slide in the
                     // crossfade can't release the new one, and a slide without a
@@ -237,12 +238,12 @@ fun HeroCarousel(
         val focusRingBrush = NuvioTheme.focusRing.brush()
         val dotColorInactive = remember { Color.White.copy(alpha = 0.3f) }
         val dotShape = remember { RoundedCornerShape(3.dp) }
-        Row(
+        if (!legacyPresentation || (isFocused && items.size > 1)) Row(
             modifier = Modifier
                 .align(if (legacyPresentation) Alignment.BottomEnd else Alignment.BottomCenter)
-                .padding(bottom = if (legacyPresentation) 52.dp else NuvioTheme.spacing.lg, end = if (legacyPresentation) 52.dp else 0.dp),
+                .padding(bottom = if (legacyPresentation) 30.dp else NuvioTheme.spacing.lg, end = if (legacyPresentation) 124.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (legacyPresentation) 4.dp else NuvioTheme.spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(if (legacyPresentation) 5.dp else NuvioTheme.spacing.sm)
         ) {
             if (legacyPresentation) Text("‹", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
             repeat(items.size) { index ->
@@ -253,10 +254,10 @@ fun HeroCarousel(
                     else -> dotColorInactive
                 }
                 val dotWidth = when {
-                    isActive -> if (legacyPresentation) 10.dp else NuvioTheme.spacing.xxl
-                    else -> if (legacyPresentation) 3.dp else NuvioTheme.spacing.md
+                    isActive -> if (legacyPresentation) 13.dp else NuvioTheme.spacing.xxl
+                    else -> if (legacyPresentation) 4.dp else NuvioTheme.spacing.md
                 }
-                val dotHeight = if (legacyPresentation) 3.dp else if (isActive) 6.dp else NuvioTheme.spacing.xs
+                val dotHeight = if (legacyPresentation) 4.dp else if (isActive) 6.dp else NuvioTheme.spacing.xs
                 
                 Box(
                     modifier = Modifier
@@ -284,6 +285,7 @@ private fun HeroCarouselSlide(
     mdbListRatingOrder: List<String> = com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER,
     descriptionAutoScrollEnabled: Boolean = false,
     legacyPresentation: Boolean = false,
+    heroFocused: Boolean = false,
     onDescriptionScrollHoldChanged: (Boolean) -> Unit = {}
 ) {
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
@@ -357,8 +359,8 @@ private fun HeroCarouselSlide(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = if (legacyPresentation) 52.dp else NuvioTheme.spacing.xxxl, bottom = if (legacyPresentation) 52.dp else NuvioTheme.spacing.xxxl, end = if (legacyPresentation) 26.dp else NuvioTheme.spacing.xxxl)
-                .fillMaxWidth(if (legacyPresentation) 0.37f else 0.42f),
+                .padding(start = if (legacyPresentation) 124.dp else NuvioTheme.spacing.xxxl, bottom = if (legacyPresentation) 28.dp else NuvioTheme.spacing.xxxl, end = if (legacyPresentation) 26.dp else NuvioTheme.spacing.xxxl)
+                .then(if (legacyPresentation) Modifier.requiredWidth(380.dp) else Modifier.fillMaxWidth(0.42f)),
             verticalArrangement = Arrangement.spacedBy(if (legacyPresentation) 7.dp else NuvioTheme.spacing.sm)
         ) {
             if (showLogo) {
@@ -464,8 +466,8 @@ private fun HeroCarouselSlide(
                 )
             }
             if (legacyPresentation) {
-                Box(Modifier.background(Color.White, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("View title", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Box(Modifier.height(36.dp).background(if (heroFocused) Color.White else Color(0x99404040), RoundedCornerShape(50)).padding(horizontal = 19.dp), contentAlignment = Alignment.Center) {
+                    Text("View title", color = if (heroFocused) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -507,6 +509,7 @@ internal fun HeroCarouselBackdrop(
     item: MetaPreview,
     fullPage: Boolean,
     modifier: Modifier = Modifier,
+    rawHomeArt: Boolean = false,
     gradientColor: Color = NuvioTheme.colors.Background
 ) {
     val context = LocalContext.current
@@ -523,7 +526,7 @@ internal fun HeroCarouselBackdrop(
     val backgroundModel = remember(context, backdropUrl, requestWidthPx, requestHeightPx, fullPage) {
         ImageRequest.Builder(context)
             .data(backdropUrl)
-            .crossfade(false)
+            .crossfade(if (rawHomeArt) 220 else 0)
             .size(width = requestWidthPx, height = requestHeightPx)
             .apply {
                 if (fullPage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -531,6 +534,11 @@ internal fun HeroCarouselBackdrop(
                 }
             }
             .build()
+    }
+    if (rawHomeArt) {
+        AsyncImage(model = backgroundModel, contentDescription = null, modifier = modifier,
+            contentScale = ContentScale.Crop, alignment = Alignment.Center)
+        return
     }
     val bgColor = gradientColor
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl

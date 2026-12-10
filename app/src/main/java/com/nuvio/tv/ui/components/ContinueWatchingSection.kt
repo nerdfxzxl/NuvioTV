@@ -164,8 +164,8 @@ fun ContinueWatchingSection(
     compactLegacyPresentation: Boolean = false
 ) {
     if (items.isEmpty()) return
-    val rowInset = if (compactLegacyPresentation) 26.dp else NuvioTheme.spacing.xxxl
-    val rowGap = if (compactLegacyPresentation) 10.dp else NuvioTheme.spacing.lg
+    val rowInset = if (compactLegacyPresentation) 124.dp else NuvioTheme.spacing.xxxl
+    val rowGap = if (compactLegacyPresentation) 12.dp else NuvioTheme.spacing.lg
 
     var lastFocusedIndex by lastFocusedIndexState
     var lastRequestedFocusIndex by remember { mutableIntStateOf(-1) }
@@ -205,7 +205,7 @@ fun ContinueWatchingSection(
         ) {
             Text(
                 text = title ?: stringResource(R.string.continue_watching),
-                style = if (compactLegacyPresentation) MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.headlineMedium,
+                style = if (compactLegacyPresentation) MaterialTheme.typography.titleMedium.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.headlineMedium,
                 color = NuvioTheme.colors.TextPrimary
             )
         }
@@ -898,14 +898,14 @@ fun ContinueWatchingCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(1.5.dp))
-                                .height(3.dp)
+                                .height(2.dp)
                                 .background(Color.Black.copy(alpha = 0.3f))
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(progressFraction)
                                     .clip(RoundedCornerShape(1.5.dp))
-                                    .height(3.dp)
+                                    .height(2.dp)
                                     .background(NuvioTheme.colors.Secondary)
                             )
                         }
@@ -1095,14 +1095,14 @@ private fun WideCardContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(1.5.dp))
-                        .height(3.dp)
+                        .height(2.dp)
                         .background(Color.Black.copy(alpha = 0.3f))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progressFraction)
                             .clip(RoundedCornerShape(1.5.dp))
-                            .height(3.dp)
+                            .height(2.dp)
                             .background(NuvioTheme.colors.Secondary)
                     )
                 }

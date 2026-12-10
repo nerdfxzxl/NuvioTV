@@ -81,6 +81,7 @@ fun LightweightCard(
     focusedScale: Float = 1f,
     onTouchLongPress: (() -> Unit)? = null,
     instantFocusScale: Boolean = false,
+    homeFocusMotion: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -93,7 +94,7 @@ fun LightweightCard(
     val scale = animateFloatAsState(
         targetValue = if (focused && !pressed) focusedScale else 1f,
         animationSpec = if (instantFocusScale) snap() else tween(
-            durationMillis = if (focused && !pressed) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS,
+            durationMillis = if (homeFocusMotion) 120 else if (focused && !pressed) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS,
             easing = SCALE_EASING
         ),
         label = "scale"

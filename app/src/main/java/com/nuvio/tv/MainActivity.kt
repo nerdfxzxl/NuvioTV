@@ -935,7 +935,7 @@ open class MainActivity : ComponentActivity() {
                         )
                     } else {
                     val sidebarCollapsed = mainUiPrefs.sidebarCollapsed
-                    val modernSidebarEnabled = mainUiPrefs.modernSidebarEnabled
+                    val modernSidebarEnabled = false // Single persistent drawer across navigation destinations
                     val modernSidebarBlurEnabled =
                         mainUiPrefs.modernSidebarBlurPref && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
                     val hideBuiltInHeadersForFloatingPill = modernSidebarEnabled && !sidebarCollapsed
@@ -1656,9 +1656,9 @@ private fun LegacySidebarScaffold(
     }
 
     val sidebarTokens = NuvioComponents.tokens.sidebar
-    val closedDrawerWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.legacyCollapsedWidth
-    val openDrawerWidth = sidebarTokens.legacyExpandedWidth
-    val openDrawerItemWidth = sidebarTokens.itemWidth
+    val closedDrawerWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else 68.dp
+    val openDrawerWidth = 184.dp
+    val openDrawerItemWidth = 146.dp
 
     val focusManager = LocalFocusManager.current
     val isRtl = isRtlLayout()
@@ -1724,8 +1724,7 @@ private fun LegacySidebarScaffold(
                     modifier = Modifier
                         .fillMaxHeight()
                         .width(drawerWidth)
-                        .background(NuvioTheme.colors.Background)
-                        .padding(NuvioTheme.spacing.card.outer)
+                        .padding(start = 24.dp)
                         .selectableGroup()
                         .onFocusChanged { drawerHasFocus = it.hasFocus }
                         .onPreviewKeyEvent { keyEvent ->
@@ -1744,7 +1743,7 @@ private fun LegacySidebarScaffold(
                 ) {
                     val isExpanded = drawerValue == DrawerValue.Open
                     val itemWidth by animateDpAsState(
-                        targetValue = if (isExpanded) openDrawerItemWidth else NuvioTheme.sizes.avatars.md,
+                        targetValue = if (isExpanded) openDrawerItemWidth else 30.dp,
                         animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.fast, easing = NuvioMotion.tokens.easings.standard),
                         label = "legacySidebarItemWidth"
                     )
@@ -1815,10 +1814,12 @@ private fun LegacySidebarScaffold(
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .offset(y = 28.dp)
+                            .padding(top = if (isExpanded && showProfileSelector) 84.dp else 4.dp, bottom = 4.dp)
                             .fillMaxWidth()
+                            .background(Color(0xE5121213), RoundedCornerShape(if (isExpanded) 16.dp else 22.dp))
+                            .padding(7.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                         horizontalAlignment = Alignment.Start
                     ) {
                         drawerItems.forEach { item ->
@@ -1844,7 +1845,7 @@ private fun LegacySidebarScaffold(
                                         drawerItemFocusRequesters.getValue(item.route)
                                     )
                                         .width(itemWidth)
-                                        .offset(x = NuvioTheme.spacing.md)
+
                                 )
                         }
                     }
@@ -1859,7 +1860,7 @@ private fun LegacySidebarScaffold(
             targetValue = if (sidebarCollapsed) {
                 NuvioTheme.spacing.none
             } else {
-                if (currentRoute == Screen.Home.route) 72.dp else NuvioLayout.tokens.sidebarContentOffset
+                if (currentRoute == Screen.Home.route) 0.dp else NuvioLayout.tokens.sidebarContentOffset
             },
             animationSpec = tween(NuvioMotion.tokens.durations.medium),
             label = "rootContentInset"
@@ -1914,7 +1915,7 @@ private fun LegacySidebarScaffold(
         ) {
             CompositionLocalProvider(
                 LocalSidebarExpanded provides (drawerState.currentValue == DrawerValue.Open),
-                LocalRootContentInset provides rootContentInset,
+                LocalRootContentInset provides (if (currentRoute == Screen.Home.route) 0.dp else rootContentInset),
                 LocalContentFocusRequester provides contentFocusRequester
             ) {
                 NuvioNavHost(
@@ -1939,27 +1940,27 @@ private fun LegacySidebarButton(
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val itemShape = NuvioTheme.shapes.navItem
+    val itemShape = RoundedCornerShape(15.dp)
     val backgroundColor by animateColorAsState(
         targetValue = when {
-            isFocused -> NuvioTheme.colors.FocusBackground
-            expanded && selected -> NuvioTheme.colors.Secondary
+            isFocused -> Color.White
+            expanded && selected -> Color(0xFF373739)
             else -> Color.Transparent
         },
         label = "legacySidebarItemBackground"
     )
     val contentColor by animateColorAsState(
         targetValue = when {
-            isFocused -> NuvioTheme.colors.TextPrimary
-            expanded && selected -> NuvioTheme.colors.OnSecondary
+            isFocused -> Color.Black
+            expanded && selected -> Color.White
             else -> NuvioTheme.colors.TextSecondary
         },
         label = "legacySidebarItemContent"
     )
     val iconTint by animateColorAsState(
         targetValue = when {
-            isFocused -> NuvioTheme.colors.TextPrimary
-            expanded && selected -> NuvioTheme.colors.OnSecondary
+            isFocused -> Color.Black
+            expanded && selected -> Color.White
             selected -> NuvioTheme.colors.Secondary
             !expanded -> NuvioTheme.colors.TextTertiary
             else -> NuvioTheme.colors.TextSecondary
@@ -1972,7 +1973,7 @@ private fun LegacySidebarButton(
         null
     }
     val itemScale by animateFloatAsState(
-        targetValue = if (isFocused && expanded) 1.1f else 1f,
+        targetValue = if (isFocused && expanded) 1.03f else 1f,
         animationSpec = tween(durationMillis = NuvioMotion.tokens.durations.fast, easing = NuvioMotion.tokens.easings.standard),
         label = "legacySidebarItemScale"
     )
@@ -1980,7 +1981,7 @@ private fun LegacySidebarButton(
     Card(
         onClick = onClick,
         modifier = modifier.phoneTap(onClick = onClick)
-            .height(NuvioComponents.tokens.sidebar.itemHeight)
+            .height(30.dp)
             .graphicsLayer {
                 scaleX = itemScale
                 scaleY = itemScale
@@ -2017,9 +2018,9 @@ private fun LegacySidebarButton(
             tint = iconTint,
             brush = selectedCollapsedIconBrush,
             modifier = Modifier
-                .size(NuvioComponents.tokens.sidebar.iconSize)
+                .size(13.dp)
                 .align(Alignment.CenterStart)
-                .offset(x = 13.dp)
+                .offset(x = if (expanded) 10.dp else 8.5.dp)
         )
         if (expanded) {
             com.nuvio.tv.ui.components.AutoResizeText(
@@ -2028,7 +2029,7 @@ private fun LegacySidebarButton(
                 textAlign = TextAlign.Start,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 54.dp, end = 14.dp)
+                    .padding(start = 32.dp, end = 10.dp)
             )
         }
     }

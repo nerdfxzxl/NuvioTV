@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -273,7 +274,7 @@ fun CatalogRowSection(
         Modifier
     }
 
-    val rowInset = if (sameArtworkFocusExpansion) 52.dp else NuvioTheme.spacing.xxxl
+    val rowInset = if (sameArtworkFocusExpansion) 124.dp else NuvioTheme.spacing.xxxl
     val rowGap = if (sameArtworkFocusExpansion) 12.dp else NuvioTheme.spacing.lg
     val catalogContext = LocalContext.current
     val typeLabel = remember(catalogRow.rawType, catalogRow.apiType, catalogContext) {
@@ -297,18 +298,18 @@ fun CatalogRowSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = rowInset, end = 52.dp.takeIf { sameArtworkFocusExpansion } ?: rowInset, bottom = if (sameArtworkFocusExpansion) 14.dp else NuvioTheme.spacing.md),
+                .padding(start = rowInset, end = 52.dp.takeIf { sameArtworkFocusExpansion } ?: rowInset, bottom = if (sameArtworkFocusExpansion) 3.dp else NuvioTheme.spacing.md),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs)) {
                 Text(
                     text = catalogTitle.ifBlank { " " },
-                    style = (if (sameArtworkFocusExpansion) MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.headlineMedium).copy(
+                    style = (if (sameArtworkFocusExpansion) MaterialTheme.typography.titleMedium.copy(fontSize = 16.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.headlineMedium).copy(
                         textDirection = catalogTitle.contentTextDirection()
                     ),
                     color = if (catalogTitle.isBlank()) Color.Transparent else NuvioTheme.colors.TextPrimary,
-                    maxLines = 3,
+                    maxLines = if (sameArtworkFocusExpansion) 1 else 3,
                     overflow = TextOverflow.Clip
                 )
                 if (showAddonName) {
@@ -419,10 +420,10 @@ fun CatalogRowSection(
 
                 val isPlaceholder = item.id.startsWith("__placeholder_")
                 val isNonFirstPlaceholder = isPlaceholder && index > 0
-                val onItemClickStable = remember(item.id, catalogRow.addonBaseUrl) {
+                val onItemClickStable = remember(item, catalogRow.addonBaseUrl) {
                     { if (!isPlaceholder) latestOnItemClick(item.id, item.apiType, catalogRow.addonBaseUrl) }
                 }
-                val onItemLongPressStable = remember(item.id, catalogRow.addonBaseUrl) {
+                val onItemLongPressStable = remember(item, catalogRow.addonBaseUrl) {
                     { if (!isPlaceholder) latestOnItemLongPress(item, catalogRow.addonBaseUrl) }
                 }
                 val onFocusStable = remember(index) {
@@ -433,11 +434,25 @@ fun CatalogRowSection(
                     }
                 }
 
+                val displacement = if (pushFocusNeighbors && !globalLandscape &&
+                    focusedPosterBackdropExpandEnabled && !focusedPosterBackdropTrailerEnabled) {
+                    val side by remember(index) {
+                        derivedStateOf {
+                            val active = lastFocusedItemIndex.intValue
+                            if (!rowHasFocusRef.value || active < 0) 0 else index.compareTo(active)
+                        }
+                    }
+                    val shift = androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = side.toFloat() * if (isRtl) -1f else 1f,
+                        animationSpec = if (instantFocusExpansion) androidx.compose.animation.core.snap()
+                            else androidx.compose.animation.core.tween(120), label = "poster spacing"
+                    )
+                    Modifier.graphicsLayer { translationX = shift.value * size.width * .07f }
+                } else Modifier
                 ContentCard(
                     item = item,
                     posterCardStyle = posterCardStyle,
                     sameArtworkFocusExpansion = sameArtworkFocusExpansion,
-                    pushFocusNeighbors = pushFocusNeighbors,
                     instantFocusExpansion = instantFocusExpansion,
                     showLabels = showPosterLabels,
                     showImdbRatings = showImdbRatings,
@@ -455,7 +470,7 @@ fun CatalogRowSection(
                     onBackdropExpandedChanged = null,
                     onClick = onItemClickStable,
                     onLongPress = onItemLongPressStable,
-                    modifier = Modifier
+                    modifier = displacement
                         .then(directionalFocusModifier)
                         .then(
                             if (isNonFirstPlaceholder) Modifier.focusProperties { canFocus = false }

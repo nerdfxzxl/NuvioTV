@@ -14,8 +14,11 @@ internal object RebornRowStyleCases {
         check(RebornRowStyle.decode(style.encode()) == style)
     }
     fun clampAndRecover() {
-        check(RebornRowStyle().withSize(200).size == 130)
-        check(RebornRowStyle.decode("LANDSCAPE|999|-2|abc").size == 75)
+        check(RebornRowStyle().size == 126)
+        check(RebornRowStyle(RebornRowMode.LARGE).withSize(500).size == 340)
+        check(RebornRowStyle(RebornRowMode.LANDSCAPE).withSize(500).size == 260)
+        check(RebornRowStyle().withSize(500).size == 300)
+        check(RebornRowStyle.decode("LANDSCAPE|999|-2|abc").size == 72)
         check(RebornRowStyle.decode("bad") == RebornRowStyle())
     }
     fun expansionPreferences() {

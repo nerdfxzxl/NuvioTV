@@ -1,6 +1,14 @@
 package com.nuvio.tv.ui.screens.home
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.font.FontWeight
+import com.nuvio.tv.ui.util.phoneTap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -33,11 +41,12 @@ import kotlinx.coroutines.delay
 import java.util.Date
 import java.util.Locale
 
-/** Resting Legacy clock chrome. Home expansion actions are intentionally not assigned yet. */
+/** Home activity island. Its minute timer is suspended off screen. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun RebornHomeClock(
     loading: Boolean,
+    rowCount: Int,
     focusRequester: FocusRequester,
     downFocusRequester: FocusRequester?,
     modifier: Modifier = Modifier
@@ -55,19 +64,38 @@ internal fun RebornHomeClock(
             }
         }
     }
-    val pill = RoundedCornerShape(50)
+    var expanded by remember { mutableStateOf(false) }
+    BackHandler(enabled = expanded) { expanded = false }
+    val pill = RoundedCornerShape(if (expanded) 15.dp else 16.dp)
     Box(
         modifier = modifier
             .focusRequester(focusRequester)
             .focusProperties { if (downFocusRequester != null) down = downFocusRequester }
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged { focused = it.isFocused; if (!focused) expanded = false }
+            .onPreviewKeyEvent { event ->
+                val key = event.nativeKeyEvent
+                if (key.keyCode == 23 || key.keyCode == 66 || key.keyCode == 160) {
+                    if (key.action == 0 && key.repeatCount == 0) expanded = !expanded
+                    true
+                } else false
+            }
+            .phoneTap { focusRequester.requestFocus(); expanded = !expanded }
             .focusable()
-            .height(26.dp)
-            .background(Color(0x66303030), pill)
-            .border(if (focused) 1.5.dp else 0.8.dp, Color.White.copy(alpha = if (focused) 0.9f else 0.18f), pill)
-            .padding(horizontal = 11.dp),
+            .background(Color.Black, pill)
+            .border(if (focused) 1.5.dp else .5.dp, Color.White.copy(alpha = if (focused) .95f else .22f), pill)
+            .animateContentSize(spring(dampingRatio = .86f, stiffness = 420f))
+            .width(if (expanded) 320.dp else if (loading) 166.dp else 95.dp)
+            .height(if (expanded) 146.dp else if (loading) 32.dp else 30.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(if (loading) "Loading home  ·  $time" else time, color = Color.White, fontSize = 11.sp)
+        if (expanded) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(time, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium)
+                Text(DateFormat.getLongDateFormat(context).format(Date()), color = Color.LightGray, fontSize = 12.sp)
+                Text(if (loading) "Loading Home  ·  $rowCount catalogs" else "$rowCount catalogs",
+                    modifier = Modifier.padding(top = 12.dp), color = Color.White, fontSize = 11.sp)
+            }
+        } else Text(if (loading) "Loading Home  ·  $time" else time, color = Color.White,
+            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
