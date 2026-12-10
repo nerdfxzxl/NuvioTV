@@ -47,6 +47,16 @@ jobs:
             touch local.dev.properties
           fi
 
+      - name: Configure owner-authorized QR login client settings
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
+          NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+          NUVIO_SUPABASE_FALLBACK_URL: ${{ secrets.NUVIO_SUPABASE_FALLBACK_URL }}
+          TV_LOGIN_WEB_BASE_URL: ${{ secrets.TV_LOGIN_WEB_BASE_URL }}
+          DEVICE_LOGIN_WEB_BASE_URL: ${{ secrets.DEVICE_LOGIN_WEB_BASE_URL }}
+        run: python3 tools/reborn/configure-client.py
+
       - name: Enable checked-in upstream libdovi implementation
         run: |
           python3 - <<'PY'
@@ -82,4 +92,7 @@ jobs:
           python3 native/usenet/scripts/check_prebuilts.py
 
       - name: Compile and test Home, navigation and playback startup contracts
-        run: ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.ui.screens.home.*' --tests 'com.nuvio.tv.ui.util.PhoneDpadGestureRecognizerTest' --tests 'com.nuvio.tv.ui.util.HeroMetadataFormatterTest' --tests '*PlayerStartupPlaybackPolicyTest' --stacktrace
+        run: ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.ui.screens.home.*' --tests 'com.nuvio.tv.ui.util.PhoneDpadGestureRecognizerTest' --tests 'com.nuvio.tv.ui.util.HeroMetadataFormatterTest' --tests '*PlayerStartupPlaybackPolicyTest' --tests '*SupabaseAuthSessionTest' --stacktrace
+
+      - name: Verify generated release login configuration (no values printed)
+        run: python3 tools/reborn/verify-login-config.py

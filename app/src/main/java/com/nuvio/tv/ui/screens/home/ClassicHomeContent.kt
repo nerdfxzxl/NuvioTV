@@ -234,6 +234,7 @@ fun ClassicHomeContent(
     val rowStates = remember { mutableMapOf<String, LazyListState>() }
     val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val rowFocusedItemIndex = remember { mutableMapOf<String, Int>() }
+    val rowFocusedItemKeys = remember { focusState.focusedItemKeyByRow.toMutableMap() }
     // Item keys of each row as they were when its focused index was last recorded, so the index
     // can be relocated when a refresh shifts the row instead of pointing at a new card.
     val previousRowItemKeys = remember { mutableMapOf<String, List<String>>() }
@@ -297,11 +298,9 @@ fun ClassicHomeContent(
     }
 
     var restoringFocus by remember { mutableStateOf(focusState.hasSavedFocus) }
-    val shouldRequestInitialFocus = remember(focusState) {
-        !focusState.hasSavedFocus &&
-            focusState.verticalScrollIndex == 0 &&
-            focusState.verticalScrollOffset == 0
-    }
+    var initialFocusClaimed by remember { mutableStateOf(false) }
+    val shouldRequestInitialFocus = !initialFocusClaimed && !focusState.hasSavedFocus &&
+        focusState.verticalScrollIndex == 0 && focusState.verticalScrollOffset == 0
     val visibleHomeRows = remember(uiState.homeRows, uiState.catalogRows) {
         if (uiState.homeRows.isNotEmpty()) {
             uiState.homeRows
@@ -322,6 +321,8 @@ fun ClassicHomeContent(
     LaunchedEffect(visibleRowKeys) {
         rowStates.keys.retainAll(visibleRowKeys)
         rowFocusRequesters.keys.retainAll(visibleRowKeys)
+        rowFocusedItemIndex.keys.retainAll(visibleRowKeys)
+        previousRowItemKeys.keys.retainAll(visibleRowKeys)
     }
 
     DisposableEffect(Unit) {
@@ -330,9 +331,11 @@ fun ClassicHomeContent(
                 columnListState.firstVisibleItemIndex,
                 columnListState.firstVisibleItemScrollOffset,
                 currentFocusSnapshot.rowKey,
-                emptyMap(), // Classic doesn't use ID-based restoration for inner rows yet
+                rowFocusedItemKeys.toMap(),
                 focusState.catalogRowScrollStates + rowStates.mapValues { it.value.firstVisibleItemIndex },
-                focusState.catalogRowScrollAnchors,
+                focusState.catalogRowScrollAnchors + rowStates.mapNotNull { (key, state) ->
+                    previousRowItemKeys[key]?.getOrNull(state.firstVisibleItemIndex)?.let { key to it }
+                }.toMap(),
                 currentFocusSnapshot.rowIndex,
                 currentFocusSnapshot.itemIndex
             )
@@ -358,7 +361,10 @@ fun ClassicHomeContent(
             withFrameNanos { }
             val focused = runCatching { heroFocusRequester.requestFocus(FocusDirection.Enter) }
                 .getOrDefault(false)
-            if (focused) return@LaunchedEffect
+            if (focused) {
+                initialFocusClaimed = true
+                return@LaunchedEffect
+            }
         }
     }
 
@@ -425,6 +431,7 @@ fun ClassicHomeContent(
 
     val handleHeroFocus: (MetaPreview) -> Unit = remember(uiState.classicFocusGradientEnabled) {
         { item ->
+            initialFocusClaimed = true
             currentFocusSnapshot.rowIndex = -2
             currentFocusSnapshot.itemIndex = 0
             currentFocusSnapshot.rowKey = "hero_carousel"
@@ -739,14 +746,17 @@ fun ClassicHomeContent(
                         onRemoveContinueWatching(contentId, season, episode, isNextUp)
                     },
                     focusedItemIndex = when {
-                        focusState.hasSavedFocus && focusState.focusedRowIndex == -1 -> focusState.focusedItemIndex
+                        restoringFocus && (focusState.focusedRowKey == "continue_watching" ||
+                            (focusState.focusedRowKey == null && focusState.focusedRowIndex == -1)) -> focusState.focusedItemIndex
                         shouldRequestInitialFocus && !heroVisible -> 0
                         else -> -1
                     },
                     onItemFocused = { itemIndex ->
+                        initialFocusClaimed = true
                         currentFocusSnapshot.rowIndex = -1
                         currentFocusSnapshot.itemIndex = itemIndex
                         currentFocusSnapshot.rowKey = "continue_watching"
+                        if (restoringFocus && focusState.focusedRowKey == "continue_watching") restoringFocus = false
                         activeRowKeyState.value = "continue_watching"
                         cwFocusedIndex.intValue = itemIndex
                         onFocusedRowKeyChanged(null)
@@ -855,9 +865,11 @@ fun ClassicHomeContent(
                     rowFocusRequester = upcomingRowFocusRequester,
                     lastFocusedIndexState = lastFocusedUpcomingIndex,
                     onItemFocused = { itemIndex ->
+                        initialFocusClaimed = true
                         currentFocusSnapshot.rowIndex = -1
                         currentFocusSnapshot.itemIndex = itemIndex
                         currentFocusSnapshot.rowKey = "upcoming_section"
+                        if (restoringFocus && focusState.focusedRowKey == "upcoming_section") restoringFocus = false
                         activeRowKeyState.value = "upcoming_section"
                         cwFocusedIndex.intValue = itemIndex
                         onFocusedRowKeyChanged(null)
@@ -911,21 +923,21 @@ fun ClassicHomeContent(
                     previousRowItemKeys[catalogKey] = currentItemKeys
                     // Match by saved row key first, fall back to index
                     val shouldRestoreFocus = restoringFocus &&
-                        (currentFocusSnapshot.rowKey == catalogKey || index == focusState.focusedRowIndex)
+                        matchesRebornSavedRow(focusState.focusedRowKey, focusState.focusedRowIndex, catalogKey, index)
                     val shouldInitialFocusFirstCatalogRow =
                         shouldRequestInitialFocus &&
                             !heroVisible &&
                             (!uiState.continueWatchingEnabled || uiState.continueWatchingItems.isEmpty()) &&
                             index == 0
                     val focusedItemIndex = when {
-                        shouldRestoreFocus -> focusState.focusedItemIndex
+                        shouldRestoreFocus -> restoreRebornItemIndex(currentItemKeys, focusState.focusedItemKeyByRow[catalogKey], focusState.focusedItemIndex)
                         shouldInitialFocusFirstCatalogRow -> 0
                         else -> -1
                     }
 
                     val listState = rowStates.getOrPut(catalogKey) {
                         LazyListState(
-                            firstVisibleItemIndex = focusState.catalogRowScrollStates[catalogKey] ?: 0
+                            firstVisibleItemIndex = restoreRebornItemIndex(currentItemKeys, focusState.catalogRowScrollAnchors[catalogKey], focusState.catalogRowScrollStates[catalogKey] ?: 0).coerceAtLeast(0)
                         )
                     }
                     val rowFocusRequester = rowFocusRequesters.getOrPut(catalogKey) { FocusRequester() }
@@ -982,6 +994,7 @@ fun ClassicHomeContent(
                         restorerFocusedIndex = rowFocusedItemIndex[catalogKey] ?: focusedItemIndex,
                         onItemFocused = { itemIndex ->
                             if (!shouldRestoreFocus || itemIndex == focusedItemIndex) {
+                                initialFocusClaimed = true
                                 if (restoringFocus) restoringFocus = false
                                 currentFocusSnapshot.rowIndex = index
                                 currentFocusSnapshot.itemIndex = itemIndex
@@ -989,6 +1002,7 @@ fun ClassicHomeContent(
                                 activeRowKeyState.value = catalogKey
                                 onFocusedRowKeyChanged(catalogKey)
                                 rowFocusedItemIndex[catalogKey] = itemIndex
+                                currentItemKeys.getOrNull(itemIndex)?.let { rowFocusedItemKeys[catalogKey] = it }
                             }
                         }
                     )
@@ -999,7 +1013,7 @@ fun ClassicHomeContent(
                     val collectionKey = "collection_${homeRow.collection.id}"
                     // Match by saved row key first, fall back to index
                     val shouldRestoreCollectionFocus = restoringFocus &&
-                        (currentFocusSnapshot.rowKey == collectionKey || index == focusState.focusedRowIndex)
+                        matchesRebornSavedRow(focusState.focusedRowKey, focusState.focusedRowIndex, collectionKey, index)
                     val collectionFocusedItemIndex = if (shouldRestoreCollectionFocus) {
                         focusState.focusedItemIndex
                     } else {
@@ -1030,6 +1044,7 @@ fun ClassicHomeContent(
                         focusedItemIndex = collectionFocusedItemIndex,
                         rowFocusRequester = rowFocusRequesters.getOrPut(collectionKey) { FocusRequester() },
                         onItemFocused = { itemIndex ->
+                            initialFocusClaimed = true
                             if (restoringFocus) restoringFocus = false
                             currentFocusSnapshot.rowIndex = index
                             currentFocusSnapshot.itemIndex = itemIndex
