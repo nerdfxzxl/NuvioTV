@@ -6,6 +6,13 @@ import subprocess
 import zipfile
 import hashlib
 
+# Physically tested build #5, Actions job 149242556354.
+bridge = {
+    "armeabi-v7a": "331b702ae1fa97ed88c0d65de5e45e17e6100dc654b1cfd4ae8e8a752e72bc28",
+    "arm64-v8a": "48ec7684517268999609965618ff332bb45588de45a1129aa4d51164d82f3363",
+    "x86": "af410889fb4f244d3bad7604e90210d53e78616a2673d1a9f2793a492cf147a1",
+    "x86_64": "dc307208448e5ec4b57da690fdaad152a22f51c2e4f20b2a5fac1e79e7e226e2"
+}
 expected = {"armeabi-v7a": 1256264, "arm64-v8a": 1753528,
             "x86": 1801912, "x86_64": 1802160}
 sdk = pathlib.Path(os.environ["ANDROID_HOME"])
@@ -28,10 +35,14 @@ for apk in pathlib.Path("app/build/outputs/apk/full/release").glob("*.apk"):
             n = "lib/" + abi + "/libdovi_bridge.so"
             if z.getinfo(n).file_size != expected[abi]:
                 raise SystemExit("Native bridge size differs from accepted baseline: " + n)
+            if hashlib.sha256(z.read(n)).hexdigest() != bridge[abi]:
+                raise SystemExit("Bridge hash mismatch: " + n)
             print(variant, n, z.getinfo(n).file_size, hashlib.sha256(z.read(n)).hexdigest())
     badging = subprocess.check_output([str(build_tools / "aapt"), "dump", "badging", str(apk)], text=True)
-    if "package: name='com.nuvio.tv'" not in badging:
+    if "package: name='com.nuvio.reborn'" not in badging:
         raise SystemExit("Unexpected package identity")
+    if "application-label:'Nuvio Reborn'" not in badging:
+        raise SystemExit("Missing Reborn label")
     verify = subprocess.check_output([str(build_tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
     digest = next((l.split(": ", 1)[1] for l in verify.splitlines() if "certificate SHA-256 digest:" in l), None)
     if not digest:

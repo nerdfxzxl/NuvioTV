@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reborn_name" translatable="false">Nuvio Reborn</string>
     <string name="reborn_dpad_gestures">D-pad gestures</string>
     <string name="reborn_dpad_gestures_off">Touch mode: tap and scroll normally. Enable for remote-style gestures.</string>
     <string name="reborn_dpad_gestures_on">Swipe to move focus, double-tap to select, double-tap and hold for long press.</string>

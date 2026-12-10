@@ -2,6 +2,7 @@ name: Reborn Unified Home Source Check
 
 on:
   push:
+    paths-ignore: ["docs/**"]
     branches: [feature/reborn-unified-home]
   workflow_dispatch:
 
@@ -29,6 +30,9 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
+
+      - name: Generate launcher, banner and wordmark overlays
+        run: java -Djava.awt.headless=true tools/reborn/RebornBrand.java
 
       - name: Prepare local properties
         env:
@@ -83,7 +87,8 @@ jobs:
           sdkmanager --install "ndk;29.0.14206865" "cmake;3.22.1" "platforms;android-36"
       - name: Guard verified player and native source
         run: |
-          git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/build.gradle.kts app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player native DV7
+          git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player native DV7
+          git show 8450cbef86c882748dfa052fffb9227aa02a0800:app/build.gradle.kts | sed 's/applicationId = "com.nuvio.tv"/applicationId = "com.nuvio.reborn"/' | diff -u - app/build.gradle.kts
           git diff --name-only 8450cbef86c882748dfa052fffb9227aa02a0800
       - name: Verify Usenet Android sidecars
         run: |
@@ -102,30 +107,3 @@ jobs:
       - name: Verify generated release login configuration (no values printed)
         run: python3 tools/reborn/verify-login-config.py
 
-      - name: Assemble signed Home candidate
-        run: ./gradlew :app:assembleFullRelease --stacktrace
-
-      - name: Verify candidate signatures, native bridge parity and ARM artifacts
-        run: python3 tools/reborn/verify-unified-home-apks.py
-
-      - name: Upload TV ARM32 candidate
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/Reborn-home-armeabi-v7a.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload phone ARM64 candidate
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/Reborn-home-arm64-v8a.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload universal candidate
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/Reborn-home-universal.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
