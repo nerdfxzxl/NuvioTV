@@ -17,6 +17,15 @@ fun formatRuntimeMinutes(totalMinutes: Int, locale: Locale = Locale.getDefault()
     if (totalMinutes <= 0) return null
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
+    // Keep the established compact English labels independent of Android ICU; all other
+    // languages still use the platform's localized units. NumberFormat honors numbering locale.
+    if (locale.language == "en") {
+        val numbers = java.text.NumberFormat.getIntegerInstance(locale).apply { isGroupingUsed = false }
+        return buildList {
+            if (hours > 0) add("${numbers.format(hours)}h")
+            if (minutes > 0) add("${numbers.format(minutes)}m")
+        }.joinToString(" ")
+    }
     val parts = buildList {
         if (hours > 0) add(Measure(hours, MeasureUnit.HOUR))
         if (minutes > 0) add(Measure(minutes, MeasureUnit.MINUTE))
