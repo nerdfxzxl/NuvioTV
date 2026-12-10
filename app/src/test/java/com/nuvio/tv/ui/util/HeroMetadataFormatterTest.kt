@@ -3,19 +3,20 @@ package com.nuvio.tv.ui.util
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Locale
 
 class HeroMetadataFormatterTest {
 
     @Test
     fun `formats hours and minutes`() {
-        assertEquals("2h 5m", formatHeroRuntime("125"))
-        assertEquals("1h 30m", formatHeroRuntime("90 min"))
-        assertEquals("45m", formatHeroRuntime("45"))
+        assertEquals("2h 5m", formatHeroRuntime("125", Locale.ENGLISH))
+        assertEquals("1h 30m", formatHeroRuntime("90 min", Locale.ENGLISH))
+        assertEquals("45m", formatHeroRuntime("45", Locale.ENGLISH))
     }
 
     @Test
     fun `drops the minute part when a runtime is whole hours`() {
-        assertEquals("2h", formatHeroRuntime("120"))
+        assertEquals("2h", formatHeroRuntime("120", Locale.ENGLISH))
     }
 
     /**

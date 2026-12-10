@@ -3,6 +3,9 @@ package com.nuvio.tv.ui.screens.home
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableStateMapOf
 import com.nuvio.tv.LocalContentFocusRequester
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
@@ -42,6 +45,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -59,12 +63,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import com.nuvio.tv.ui.components.CatalogRowSection
 import com.nuvio.tv.ui.components.CollectionRowSection
 import com.nuvio.tv.ui.components.ContinueWatchingSection
 import com.nuvio.tv.ui.components.LocalLandscapePosterMode
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
+import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.ui.components.HeroCarousel
 import com.nuvio.tv.ui.components.HeroCarouselBackdrop
 import com.nuvio.tv.ui.components.LoadingIndicator
@@ -80,8 +86,9 @@ private class FocusSnapshot(
     var rowKey: String? = null
 )
 
-private const val CLASSIC_CATALOG_POSTER_SCALE = 1.35f
-private const val CLASSIC_SECONDARY_ROW_POSTER_SCALE = 1.2f
+// Legacy logical 1920 x 1080 units map to 960 x 540 dp.
+private val LEGACY_POSTER_WIDTH = 106.dp
+private val LEGACY_POSTER_HEIGHT = 161.dp
 private val CLASSIC_ROW_HEADER_FOCUS_INSET = 85.dp
 private val CLASSIC_IMMERSIVE_FADE_DISTANCE = 180.dp
 
@@ -116,14 +123,14 @@ fun ClassicHomeContent(
     val density = LocalDensity.current
     val classicCatalogPosterCardStyle = remember(posterCardStyle) {
         posterCardStyle.copy(
-            width = posterCardStyle.width * CLASSIC_CATALOG_POSTER_SCALE,
-            height = posterCardStyle.height * CLASSIC_CATALOG_POSTER_SCALE
+            width = LEGACY_POSTER_WIDTH,
+            height = LEGACY_POSTER_HEIGHT
         )
     }
     val classicSecondaryPosterCardStyle = remember(posterCardStyle) {
         posterCardStyle.copy(
-            width = posterCardStyle.width * CLASSIC_SECONDARY_ROW_POSTER_SCALE,
-            height = posterCardStyle.height * CLASSIC_SECONDARY_ROW_POSTER_SCALE
+            width = LEGACY_POSTER_WIDTH,
+            height = LEGACY_POSTER_HEIGHT
         )
     }
     val classicLandscapeCatalogWidth = classicCatalogPosterCardStyle.height
@@ -133,14 +140,14 @@ fun ClassicHomeContent(
         when (uiState.continueWatchingCardStyle) {
             ContinueWatchingCardStyle.POSTER -> if (globalLandscape) classicLandscapeCatalogWidth else classicCatalogPosterCardStyle.width
             ContinueWatchingCardStyle.WIDE -> if (globalLandscape) classicLandscapeCatalogWidth else classicSecondaryPosterCardStyle.width * 2.5f
-            ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogWidth else classicSecondaryPosterCardStyle.width * (16f / 9f)
+            ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogWidth else 209.5.dp
         }
     }
     val classicContinueWatchingImageHeight = remember(classicCatalogPosterCardStyle, classicSecondaryPosterCardStyle, uiState.continueWatchingCardStyle, globalLandscape) {
         when (uiState.continueWatchingCardStyle) {
             ContinueWatchingCardStyle.POSTER -> if (globalLandscape) classicLandscapeCatalogHeight else classicCatalogPosterCardStyle.height
             ContinueWatchingCardStyle.WIDE -> if (globalLandscape) classicLandscapeCatalogHeight else classicSecondaryPosterCardStyle.width * 2.5f * 0.4f
-            ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogHeight else classicSecondaryPosterCardStyle.width
+            ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogHeight else 118.dp
         }
     }
     // Match catalog poster label style so CW poster titles look the same as catalog ones.
@@ -156,6 +163,17 @@ fun ClassicHomeContent(
     val nestedPrefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 2) }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val rowStyleStore = remember(context) { RebornRowStyleStore(context.applicationContext) }
+    val rowStyleOverrides = remember { mutableStateMapOf<String, RebornRowStyle>() }
+    var rowStyleTarget by remember { mutableStateOf<RebornRowStyleTarget?>(null) }
+    val clockFocusRequester = remember { FocusRequester() }
+    val cwDefaultMode = when (uiState.continueWatchingCardStyle) {
+        ContinueWatchingCardStyle.POSTER -> RebornRowMode.PORTRAIT
+        ContinueWatchingCardStyle.CARD -> RebornRowMode.LANDSCAPE
+        ContinueWatchingCardStyle.WIDE -> RebornRowMode.LARGE
+    }
+    val cwDefaultStyle = RebornRowStyle(mode = cwDefaultMode)
     val columnListState = rememberLazyListState(
         initialFirstVisibleItemIndex = focusState.verticalScrollIndex,
         initialFirstVisibleItemScrollOffset = focusState.verticalScrollOffset,
@@ -241,15 +259,28 @@ fun ClassicHomeContent(
     val activeRowKeyState = remember { mutableStateOf<String?>(null) }
     val cwPendingScrollToStart = remember { mutableIntStateOf(0) }
     val upcomingPendingScrollToStart = remember { mutableIntStateOf(0) }
-    BackHandler(enabled = contentHasFocus.value && run {
+    val heroVisibleForBack = uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()
+    val heroFocusRequester = remember { FocusRequester() }
+    BackHandler(enabled = rowStyleTarget == null && contentHasFocus.value && run {
         val rowKey = activeRowKeyState.value ?: return@run false
         val isCwRow = rowKey == "continue_watching" || rowKey == "upcoming_section"
         val itemIndex = if (isCwRow) cwFocusedIndex.intValue else (rowFocusedItemIndex[rowKey] ?: 0)
-        itemIndex > 0
+        itemIndex > 0 || heroVisibleForBack
     }) {
         val rowKey = activeRowKeyState.value ?: return@BackHandler
         val isCw = rowKey == "continue_watching"
         val isUpcoming = rowKey == "upcoming_section"
+        val itemIndex = if (isCw || isUpcoming) cwFocusedIndex.intValue else (rowFocusedItemIndex[rowKey] ?: 0)
+        if (itemIndex <= 0 && heroVisibleForBack) {
+            scope.launch {
+                columnListState.scrollToItem(0, 0)
+                repeat(8) {
+                    withFrameNanos { }
+                    if (runCatching { heroFocusRequester.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return@launch
+                }
+            }
+            return@BackHandler
+        }
         if (isCw || isUpcoming) {
             cwFocusedIndex.intValue = 0
             currentFocusSnapshot.itemIndex = 0
@@ -266,7 +297,6 @@ fun ClassicHomeContent(
     }
 
     var restoringFocus by remember { mutableStateOf(focusState.hasSavedFocus) }
-    val heroFocusRequester = remember { FocusRequester() }
     val shouldRequestInitialFocus = remember(focusState) {
         !focusState.hasSavedFocus &&
             focusState.verticalScrollIndex == 0 &&
@@ -326,7 +356,7 @@ fun ClassicHomeContent(
         columnListState.scrollToItem(0)
         repeat(8) {
             withFrameNanos { }
-            val focused = runCatching { heroFocusRequester.requestFocus(); true }
+            val focused = runCatching { heroFocusRequester.requestFocus(FocusDirection.Enter) }
                 .getOrDefault(false)
             if (focused) return@LaunchedEffect
         }
@@ -339,7 +369,7 @@ fun ClassicHomeContent(
         columnListState.scrollToItem(0)
         repeat(8) {
             withFrameNanos { }
-            val focused = runCatching { heroFocusRequester.requestFocus(); true }
+            val focused = runCatching { heroFocusRequester.requestFocus(FocusDirection.Enter) }
                 .getOrDefault(false)
             if (focused) {
                 restoringFocus = false
@@ -429,6 +459,8 @@ fun ClassicHomeContent(
     // Lazy catalog loading: trigger load when rows approach visibility
     val latestOnRequestLazyCatalogLoad = rememberUpdatedState(onRequestLazyCatalogLoad)
     val latestVisibleHomeRows = rememberUpdatedState(visibleHomeRows)
+    val latestHeroOffset = rememberUpdatedState(if (heroVisible) 1 else 0)
+    val latestCwOffset = rememberUpdatedState((if (uiState.continueWatchingEnabled && uiState.continueWatchingItems.isNotEmpty()) 1 else 0) + (if (uiState.continueWatchingEnabled && uiState.upcomingItems.isNotEmpty()) 1 else 0))
     LaunchedEffect(columnListState) {
         val prefetchAhead = 1
         snapshotFlow {
@@ -443,9 +475,7 @@ fun ClassicHomeContent(
             delay(240)
             val rows = latestVisibleHomeRows.value
             // Offset for hero + CW sections that precede homeRows in LazyColumn
-            val heroOffset = if (uiState.heroSectionEnabled && uiState.heroItems.isNotEmpty()) 1 else 0
-            val cwOffset = if (uiState.continueWatchingEnabled && uiState.continueWatchingItems.isNotEmpty()) 1 else 0
-            val rowsOffset = heroOffset + cwOffset
+            val rowsOffset = latestHeroOffset.value + latestCwOffset.value
             for (idx in firstVisible.coerceAtLeast(0)..(lastVisible + prefetchAhead)) {
                 val rowIdx = idx - rowsOffset
                 val row = rows.getOrNull(rowIdx) ?: continue
@@ -481,7 +511,7 @@ fun ClassicHomeContent(
     val immersiveBackdropVisible = remember(immersiveBackdropAlpha) {
         derivedStateOf { immersiveBackdropAlpha.value > 0f }
     }
-    val backgroundColor = NuvioTheme.colors.Background
+    val backgroundColor = if (uiState.classicFocusGradientEnabled) NuvioTheme.colors.Background else Color.Black
     CompositionLocalProvider(
         LocalBringIntoViewSpec provides verticalBringIntoViewSpec,
         LocalFastScrollActive provides isFastScrollingState,
@@ -506,7 +536,8 @@ fun ClassicHomeContent(
                 HeroCarouselBackdrop(
                     item = item,
                     fullPage = true,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    gradientColor = backgroundColor
                 )
             }
         }
@@ -594,13 +625,18 @@ fun ClassicHomeContent(
                 },
             ),
         contentPadding = PaddingValues(top = if (heroVisible) NuvioTheme.spacing.none else NuvioTheme.spacing.xl, bottom = NuvioTheme.spacing.xl),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xxl)
+        verticalArrangement = Arrangement.spacedBy(40.dp)
     ) {
         if (heroVisible) {
             item(key = "hero_carousel", contentType = "hero") {
                 HeroCarousel(
                     items = uiState.heroItems.asStable(),
-                    focusRequester = if (shouldRequestInitialFocus || shouldRestoreHeroFocus) heroFocusRequester else null,
+                    focusRequester = heroFocusRequester,
+                    modifier = Modifier.focusProperties { up = clockFocusRequester },
+                    heroHeight = LocalConfiguration.current.screenHeightDp.dp,
+                    pauseAutoAdvanceWhenUnfocused = true,
+                    loopHorizontal = true,
+                    legacyPresentation = true,
                     showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                     mdbListShowOnHero = uiState.mdbListShowOnHero,
                     mdbListRatingOrder = uiState.mdbListRatingOrder,
@@ -633,7 +669,30 @@ fun ClassicHomeContent(
                         cwPendingScrollToStart.intValue = 0
                     }
                 }
+                val rowKey = "continue_watching"
+                val rowTitle = "Continue Watching"
+                val stored = remember(rowStyleStore) { rowStyleStore.readOverride(rowKey) }
+                val override = rowStyleOverrides[rowKey] ?: stored
+                val effectiveStyle = override ?: cwDefaultStyle
+                val effectiveCardStyle = if (override == null) uiState.continueWatchingCardStyle else when (effectiveStyle.mode) {
+                    RebornRowMode.PORTRAIT -> ContinueWatchingCardStyle.POSTER
+                    RebornRowMode.LANDSCAPE -> ContinueWatchingCardStyle.CARD
+                    RebornRowMode.LARGE -> ContinueWatchingCardStyle.WIDE
+                }
+                val sizeScale = effectiveStyle.size / 100f
+                val rowWidth = if (override == null) classicContinueWatchingCardWidth else when (effectiveCardStyle) {
+                    ContinueWatchingCardStyle.POSTER -> classicCatalogPosterCardStyle.width
+                    ContinueWatchingCardStyle.CARD -> classicSecondaryPosterCardStyle.width * (16f / 9f)
+                    ContinueWatchingCardStyle.WIDE -> classicSecondaryPosterCardStyle.width * 2.5f
+                } * sizeScale
+                val rowHeight = if (override == null) classicContinueWatchingImageHeight else when (effectiveCardStyle) {
+                    ContinueWatchingCardStyle.POSTER -> classicCatalogPosterCardStyle.height
+                    ContinueWatchingCardStyle.CARD -> classicSecondaryPosterCardStyle.width
+                    ContinueWatchingCardStyle.WIDE -> classicSecondaryPosterCardStyle.width
+                } * sizeScale
                 ContinueWatchingSection(
+                    compactLegacyPresentation = true,
+                    onCustomizeRow = { actions -> rowStyleTarget = RebornRowStyleTarget(rowKey, rowTitle, effectiveStyle, actions = actions, actionsLabel = "Continue watching actions") },
                     items = remember(
                         uiState.continueWatchingItems,
                         uiState.customPosterUrlPattern,
@@ -701,11 +760,11 @@ fun ClassicHomeContent(
                     focusRequesters = cwItemFocusRequesters,
                     rowFocusRequester = cwRowFocusRequester,
                     lastFocusedIndexState = lastFocusedCwIndex,
-                    cardWidth = classicContinueWatchingCardWidth,
-                    imageHeight = classicContinueWatchingImageHeight,
-                    cardStyle = uiState.continueWatchingCardStyle,
+                    cardWidth = rowWidth,
+                    imageHeight = rowHeight,
+                    cardStyle = effectiveCardStyle,
                     cornerRadius = posterCardStyle.cornerRadius,
-                    posterTitleOverride = classicPosterTitleStyle,
+                    posterTitleOverride = if (effectiveCardStyle == ContinueWatchingCardStyle.POSTER) MaterialTheme.typography.titleMedium else null,
                     listState = cwListState
                 )
             }
@@ -720,7 +779,30 @@ fun ClassicHomeContent(
                         upcomingPendingScrollToStart.intValue = 0
                     }
                 }
+                val rowKey = "upcoming_section"
+                val rowTitle = "Upcoming"
+                val stored = remember(rowStyleStore) { rowStyleStore.readOverride(rowKey) }
+                val override = rowStyleOverrides[rowKey] ?: stored
+                val effectiveStyle = override ?: cwDefaultStyle
+                val effectiveCardStyle = if (override == null) uiState.continueWatchingCardStyle else when (effectiveStyle.mode) {
+                    RebornRowMode.PORTRAIT -> ContinueWatchingCardStyle.POSTER
+                    RebornRowMode.LANDSCAPE -> ContinueWatchingCardStyle.CARD
+                    RebornRowMode.LARGE -> ContinueWatchingCardStyle.WIDE
+                }
+                val sizeScale = effectiveStyle.size / 100f
+                val rowWidth = if (override == null) classicContinueWatchingCardWidth else when (effectiveCardStyle) {
+                    ContinueWatchingCardStyle.POSTER -> classicCatalogPosterCardStyle.width
+                    ContinueWatchingCardStyle.CARD -> classicSecondaryPosterCardStyle.width * (16f / 9f)
+                    ContinueWatchingCardStyle.WIDE -> classicSecondaryPosterCardStyle.width * 2.5f
+                } * sizeScale
+                val rowHeight = if (override == null) classicContinueWatchingImageHeight else when (effectiveCardStyle) {
+                    ContinueWatchingCardStyle.POSTER -> classicCatalogPosterCardStyle.height
+                    ContinueWatchingCardStyle.CARD -> classicSecondaryPosterCardStyle.width
+                    ContinueWatchingCardStyle.WIDE -> classicSecondaryPosterCardStyle.width
+                } * sizeScale
                 ContinueWatchingSection(
+                    compactLegacyPresentation = true,
+                    onCustomizeRow = { actions -> rowStyleTarget = RebornRowStyleTarget(rowKey, rowTitle, effectiveStyle, actions = actions, actionsLabel = "Continue watching actions") },
                     items = remember(
                         uiState.upcomingItems,
                         uiState.customPosterUrlPattern,
@@ -784,11 +866,11 @@ fun ClassicHomeContent(
                                 ?.toClassicFocusArtwork(uiState.focusedPosterBackdropExpandEnabled)
                         }
                     },
-                    cardWidth = classicContinueWatchingCardWidth,
-                    imageHeight = classicContinueWatchingImageHeight,
-                    cardStyle = uiState.continueWatchingCardStyle,
+                    cardWidth = rowWidth,
+                    imageHeight = rowHeight,
+                    cardStyle = effectiveCardStyle,
                     cornerRadius = posterCardStyle.cornerRadius,
-                    posterTitleOverride = classicPosterTitleStyle,
+                    posterTitleOverride = if (effectiveCardStyle == ContinueWatchingCardStyle.POSTER) MaterialTheme.typography.titleMedium else null,
                     listState = upcomingListState
                 )
             }
@@ -848,9 +930,22 @@ fun ClassicHomeContent(
                     }
                     val rowFocusRequester = rowFocusRequesters.getOrPut(catalogKey) { FocusRequester() }
 
+                    val storedRowStyle = remember(catalogKey, rowStyleStore) { rowStyleStore.read(catalogKey) }
+                    val rowStyle = rowStyleOverrides[catalogKey] ?: storedRowStyle
+                    val rowScale = rowStyle.scale
+                    val sizedPosterStyle = remember(classicCatalogPosterCardStyle, rowScale) {
+                        classicCatalogPosterCardStyle.copy(
+                            width = classicCatalogPosterCardStyle.width * rowScale,
+                            height = classicCatalogPosterCardStyle.height * rowScale
+                        )
+                    }
+                    CompositionLocalProvider(LocalLandscapePosterMode provides (rowStyle.mode == RebornRowMode.LANDSCAPE)) {
                     CatalogRowSection(
                         catalogRow = catalogRow,
-                        posterCardStyle = classicCatalogPosterCardStyle,
+                        posterCardStyle = sizedPosterStyle,
+                        sameArtworkFocusExpansion = true,
+                        pushFocusNeighbors = rowStyle.pushNeighbors,
+                        instantFocusExpansion = rowStyle.instantExpansion,
                         showPosterLabels = uiState.posterLabelsEnabled,
                         showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                         showAddonName = uiState.catalogAddonNameEnabled,
@@ -865,7 +960,10 @@ fun ClassicHomeContent(
                         onRequestTrailerPreview = onRequestTrailerPreview,
                         onItemFocus = handleMetaFocus,
                         isItemWatched = isCatalogItemWatched,
-                        onItemLongPress = onCatalogItemLongPress,
+                        onItemLongPress = { item, addonBaseUrl ->
+                            rowStyleTarget = RebornRowStyleTarget(catalogKey, catalogRow.catalogName, rowStyle,
+                                supportsPosterExpansion = true, actions = { onCatalogItemLongPress(item, addonBaseUrl) })
+                        },
                         seeAllLabel = catalogSeeAllLabel,
                         onItemClick = { id, type, addonBaseUrl ->
                             onNavigateToDetail(id, type, addonBaseUrl)
@@ -894,6 +992,7 @@ fun ClassicHomeContent(
                             }
                         }
                     )
+                    }
                 }
 
                 is HomeRow.CollectionRow -> {
@@ -912,11 +1011,22 @@ fun ClassicHomeContent(
                         )
                     }
 
+                    val stored = remember(collectionKey, rowStyleStore) { rowStyleStore.readOverride(collectionKey) }
+                    val override = rowStyleOverrides[collectionKey] ?: stored
+                    val defaultMode = if (homeRow.collection.folders.firstOrNull()?.tileShape == PosterShape.LANDSCAPE) RebornRowMode.LANDSCAPE else RebornRowMode.PORTRAIT
+                    val style = override ?: RebornRowStyle(mode = defaultMode)
+                    val sizedStyle = classicSecondaryPosterCardStyle.copy(
+                        width = classicSecondaryPosterCardStyle.width * style.scale,
+                        height = classicSecondaryPosterCardStyle.height * style.scale
+                    )
                     CollectionRowSection(
                         collection = homeRow.collection,
+                        compactLegacyPresentation = true,
+                        tileShapeOverride = override?.let { if (it.mode == RebornRowMode.LANDSCAPE) PosterShape.LANDSCAPE else PosterShape.POSTER },
+                        onCustomizeRow = { rowStyleTarget = RebornRowStyleTarget(collectionKey, homeRow.collection.title, style) },
                         onFolderClick = onNavigateToFolderDetail,
                         listState = listState,
-                        posterCardStyle = classicSecondaryPosterCardStyle,
+                        posterCardStyle = sizedStyle,
                         focusedItemIndex = collectionFocusedItemIndex,
                         rowFocusRequester = rowFocusRequesters.getOrPut(collectionKey) { FocusRequester() },
                         onItemFocused = { itemIndex ->
@@ -938,6 +1048,41 @@ fun ClassicHomeContent(
                 is HomeRow.PlaceholderCatalog -> { }
             }
         }
+    }
+    if (rowStyleTarget == null) {
+        RebornHomeClock(
+            loading = uiState.isLoading,
+            focusRequester = clockFocusRequester,
+            downFocusRequester = heroFocusRequester.takeIf { heroVisible },
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 26.dp)
+        )
+    }
+    rowStyleTarget?.let { target ->
+        val style = rowStyleOverrides[target.key] ?: target.initialStyle
+        RebornRowStylePanel(
+            target = target,
+            style = style,
+            onChange = { updated ->
+                rowStyleOverrides[target.key] = updated
+                rowStyleStore.write(target.key, updated)
+            },
+            onDismiss = {
+                rowStyleTarget = null
+                scope.launch {
+                    withFrameNanos { }
+                    val requester = when (target.key) {
+                        "continue_watching" -> cwRowFocusRequester
+                        "upcoming_section" -> upcomingRowFocusRequester
+                        else -> rowFocusRequesters[target.key]
+                    }
+                    requester?.let { runCatching { it.requestFocus(FocusDirection.Enter) } }
+                }
+            },
+            onPosterActions = target.actions?.let { action ->
+                { rowStyleTarget = null; action() }
+            },
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
     }
     }
     } // CompositionLocalProvider

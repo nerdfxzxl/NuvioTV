@@ -8,6 +8,22 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.ViewConfiguration
+import android.os.SystemClock
+import android.widget.EditText
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.nuvio.tv.ui.util.PhoneDpadGestureController
+import com.nuvio.tv.ui.util.phoneTap
+import com.nuvio.tv.ui.util.PhoneNavigationPreferences
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -386,6 +402,7 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        applyRebornImmersiveMode()
         isFirstResumeAfterCreate = true
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
 
@@ -643,11 +660,24 @@ open class MainActivity : ComponentActivity() {
                     defaultBringIntoViewSpec
                 }
                 val systemDensity = LocalDensity.current
-                val clampedFontScaleDensity = remember(systemDensity) {
-                    Density(
-                        density = systemDensity.density,
-                        fontScale = systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE)
-                    )
+                val systemConfiguration = LocalConfiguration.current
+                // Legacy uses a 1080-unit reference height (540 Compose dp).
+                val tvPreview = PhoneNavigationPreferences.available(context) &&
+                    systemConfiguration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val windowPixels = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    windowManager.currentWindowMetrics.bounds
+                } else android.graphics.Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+                val referenceDensity = if (tvPreview) windowPixels.height().coerceAtLeast(1) / 540f else systemDensity.density
+                val clampedFontScaleDensity = remember(systemDensity, referenceDensity, tvPreview) {
+                    Density(referenceDensity, if (tvPreview) 1f else systemDensity.fontScale.coerceAtMost(MAX_SUPPORTED_FONT_SCALE))
+                }
+                val referenceConfiguration = remember(systemConfiguration, tvPreview, referenceDensity, windowPixels) {
+                    if (!tvPreview) systemConfiguration else Configuration(systemConfiguration).apply {
+                        screenWidthDp = (windowPixels.width() / referenceDensity).toInt()
+                        screenHeightDp = 540
+                        smallestScreenWidthDp = minOf(screenWidthDp, screenHeightDp)
+                        densityDpi = (referenceDensity * 160f).toInt()
+                    }
                 }
                 val highlighterEnabled = BuildConfig.IS_DEBUG_BUILD && mainUiPrefs.composeHighlighterEnabled
                 com.nuvio.tv.ui.util.RecompositionHighlighterFlag.enabled = highlighterEnabled
@@ -728,6 +758,7 @@ open class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(
                     LocalDensity provides clampedFontScaleDensity,
+                    LocalConfiguration provides referenceConfiguration,
                     LocalBringIntoViewSpec provides bringIntoViewSpec,
                     LocalFastHorizontalNavigationEnabled provides mainUiPrefs.fastHorizontalNavigationEnabled,
                     LocalRecompositionHighlighterEnabled provides highlighterEnabled,
@@ -1377,8 +1408,23 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applyRebornImmersiveMode() {
+        if (!PhoneNavigationPreferences.available(this)) return
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyRebornImmersiveMode()
+    }
+
     override fun onResume() {
         super.onResume()
+        applyRebornImmersiveMode()
         ambientIdleController.dismiss()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = true
         memberAccessRepository.refreshIfStale()
@@ -1417,6 +1463,8 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        phoneDpadGestures.cancel()
+        interceptPhoneGesture = false
         super.onPause()
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = false
     }
@@ -1435,6 +1483,42 @@ open class MainActivity : ComponentActivity() {
     override fun onUserInteraction() {
         super.onUserInteraction()
         ambientIdleController.onInteraction()
+    }
+
+    private val phoneDpadGestures by lazy {
+        PhoneDpadGestureController(this, ::emitPhoneGestureKey)
+    }
+    private var interceptPhoneGesture = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val imeVisible = ViewCompat.getRootWindowInsets(window.decorView)
+                ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            interceptPhoneGesture = !imeVisible && currentFocus !is EditText &&
+                PhoneNavigationPreferences.canIntercept(this, event)
+            if (!interceptPhoneGesture) phoneDpadGestures.cancel()
+            else onUserInteraction()
+        }
+        if (!interceptPhoneGesture) return super.dispatchTouchEvent(event)
+        phoneDpadGestures.handle(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            interceptPhoneGesture = false
+        }
+        return true
+    }
+
+    private fun emitPhoneGestureKey(code: Int, longPress: Boolean) {
+        if (window.decorView.isInTouchMode) {
+            (currentFocus ?: window.decorView).requestFocusFromTouch()
+        }
+        val now = SystemClock.uptimeMillis()
+        val down = if (longPress) now - ViewConfiguration.getLongPressTimeout() else now
+        fun event(action: Int, time: Long, repeat: Int = 0, flags: Int = 0) =
+            KeyEvent(down, time, action, code, repeat, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags, InputDevice.SOURCE_DPAD)
+        dispatchKeyEvent(event(KeyEvent.ACTION_DOWN, down))
+        if (longPress) dispatchKeyEvent(event(KeyEvent.ACTION_DOWN, now, 1, KeyEvent.FLAG_LONG_PRESS))
+        dispatchKeyEvent(event(KeyEvent.ACTION_UP, now))
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1695,7 +1779,8 @@ private fun LegacySidebarScaffold(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .offset(y = 28.dp)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         horizontalAlignment = Alignment.Start
                     ) {
@@ -1857,7 +1942,7 @@ private fun LegacySidebarButton(
 
     Card(
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.phoneTap(onClick = onClick)
             .height(NuvioComponents.tokens.sidebar.itemHeight)
             .graphicsLayer {
                 scaleX = itemScale

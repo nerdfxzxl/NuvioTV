@@ -25,6 +25,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -42,6 +43,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.CardDepthSurface
 import androidx.compose.ui.unit.Dp
@@ -156,14 +159,20 @@ fun ContinueWatchingSection(
     imageHeight: Dp = 162.dp,
     cardStyle: ContinueWatchingCardStyle = ContinueWatchingCardStyle.CARD,
     cornerRadius: Dp = NuvioTheme.radii.md,
-    posterTitleOverride: TextStyle? = null
+    posterTitleOverride: TextStyle? = null,
+    onCustomizeRow: ((() -> Unit) -> Unit)? = null,
+    compactLegacyPresentation: Boolean = false
 ) {
     if (items.isEmpty()) return
+    val rowInset = if (compactLegacyPresentation) 26.dp else NuvioTheme.spacing.xxxl
+    val rowGap = if (compactLegacyPresentation) 10.dp else NuvioTheme.spacing.lg
 
     var lastFocusedIndex by lastFocusedIndexState
     var lastRequestedFocusIndex by remember { mutableIntStateOf(-1) }
     var pendingFocusIndex by remember { mutableStateOf<Int?>(null) }
     var optionsItem by remember { mutableStateOf<ContinueWatchingItem?>(null) }
+    val latestCustomize by rememberUpdatedState(onCustomizeRow)
+    val latestItemClick by rememberUpdatedState(onItemClick)
 
     // Restore focus to specific item if requested
     LaunchedEffect(focusedItemIndex) {
@@ -190,13 +199,13 @@ fun ContinueWatchingSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.lg),
+                .padding(start = rowInset, end = rowInset, bottom = if (compactLegacyPresentation) 8.dp else NuvioTheme.spacing.lg),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title ?: stringResource(R.string.continue_watching),
-                style = MaterialTheme.typography.headlineMedium,
+                style = if (compactLegacyPresentation) MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.headlineMedium,
                 color = NuvioTheme.colors.TextPrimary
             )
         }
@@ -206,7 +215,7 @@ fun ContinueWatchingSection(
         val layoutDirection = LocalLayoutDirection.current
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl) {
-            val startPx = with(density) { NuvioTheme.spacing.xxxl.roundToPx() }
+            val startPx = with(density) { rowInset.roundToPx() }
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
             object : BringIntoViewSpec {
                 override val scrollAnimationSpec: AnimationSpec<Float> =
@@ -248,8 +257,8 @@ fun ContinueWatchingSection(
                         ?: FocusRequester.Default
                 }
                 .focusGroup(),
-            contentPadding = PaddingValues(horizontal = NuvioTheme.spacing.xxxl),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg),
+            contentPadding = PaddingValues(horizontal = rowInset),
+            horizontalArrangement = Arrangement.spacedBy(rowGap),
             state = listState
         ) {
             itemsIndexed(
@@ -258,8 +267,14 @@ fun ContinueWatchingSection(
             ) { index, progress ->
                 val requester = focusRequesters.getOrPut(index) { FocusRequester() }
                 val focusModifier = Modifier.focusRequester(requester)
-                val stableOnClick = remember(progress) { { onItemClick(progress) } }
-                val stableOnLongPress = remember(progress) { { optionsItem = progress } }
+                val stableOnClick = remember(progress) { { latestItemClick(progress) } }
+                val stableOnLongPress = remember(progress) {
+                    {
+                        val customize = latestCustomize
+                        if (customize != null) customize { optionsItem = progress }
+                        else optionsItem = progress
+                    }
+                }
                 var isCardFocused by remember { mutableStateOf(false) }
 
                     ContinueWatchingCard(
@@ -478,6 +493,7 @@ fun ContinueWatchingCard(
         }
     }
     var longPressTriggered by remember { mutableStateOf(false) }
+    LaunchedEffect(isFocused) { if (!isFocused) longPressTriggered = false }
     val cardDepthStyle = LocalCardDepthStyle.current
     val longPressKeyTracker = rememberLongPressKeyTracker()
 
@@ -645,6 +661,7 @@ fun ContinueWatchingCard(
     val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
 
     LightweightCard(
+        onTouchLongPress = onLongPress,
         onClick = {
             if (longPressTriggered) {
                 longPressTriggered = false

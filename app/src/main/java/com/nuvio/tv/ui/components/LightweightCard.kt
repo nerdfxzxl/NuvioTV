@@ -5,8 +5,10 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -19,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -36,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -75,6 +79,8 @@ fun LightweightCard(
     focusedBorder: Border = Border.None,
     focusedGlow: Glow = Glow.None,
     focusedScale: Float = 1f,
+    onTouchLongPress: (() -> Unit)? = null,
+    instantFocusScale: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -86,7 +92,7 @@ fun LightweightCard(
     )
     val scale = animateFloatAsState(
         targetValue = if (focused && !pressed) focusedScale else 1f,
-        animationSpec = tween(
+        animationSpec = if (instantFocusScale) snap() else tween(
             durationMillis = if (focused && !pressed) FOCUS_SCALE_DURATION_MS else UNFOCUS_SCALE_DURATION_MS,
             easing = SCALE_EASING
         ),
@@ -101,6 +107,8 @@ fun LightweightCard(
     }
     val glowBlurRadiusPx = with(LocalDensity.current) { glow.elevation.toPx() }
     val coroutineScope = rememberCoroutineScope()
+    val currentClick = rememberUpdatedState(onClick)
+    val currentTouchLongPress = rememberUpdatedState(onTouchLongPress)
     val pressInteraction = remember { PressInteraction.Press(Offset.Zero) }
 
     CompositionLocalProvider(LocalContentColor provides contentColorFor(containerColor)) {
@@ -129,13 +137,23 @@ fun LightweightCard(
                     }
                     true
                 }
+                .pointerInput(onTouchLongPress != null) {
+                    detectTapGestures(
+                        onTap = { currentClick.value() },
+                        onLongPress = if (onTouchLongPress != null) {
+                            { currentTouchLongPress.value?.invoke(); Unit }
+                        } else null
+                    )
+                }
                 .focusable(interactionSource = interactionSource)
                 .semantics(mergeDescendants = true) {
                     onClick {
                         onClick()
                         true
                     }
-                    onLongClick { false }
+                    if (onTouchLongPress != null) {
+                        onLongClick { onTouchLongPress(); true }
+                    }
                 }
                 .graphicsLayer {
                     scaleX = scale.value

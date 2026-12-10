@@ -111,12 +111,19 @@ fun ContentCard(
     expandedDownFocusRequester: FocusRequester? = null,
     expandedUpFocusRequester: FocusRequester? = null,
     onLongPress: (() -> Unit)? = null,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit = {},
+    sameArtworkFocusExpansion: Boolean = false,
+    pushFocusNeighbors: Boolean = false,
+    instantFocusExpansion: Boolean = false
 ) {
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
     val globalLandscape = LocalLandscapePosterMode.current
-    val effectivePosterShape = if (globalLandscape) PosterShape.LANDSCAPE else item.posterShape
+    val effectivePosterShape = when {
+        globalLandscape -> PosterShape.LANDSCAPE
+        sameArtworkFocusExpansion -> PosterShape.POSTER
+        else -> item.posterShape
+    }
     val baseCardWidth = when (effectivePosterShape) {
         PosterShape.POSTER -> posterCardStyle.width
         PosterShape.LANDSCAPE -> posterCardStyle.height
@@ -129,7 +136,11 @@ fun ContentCard(
     }
     // Landscape cards are already 16:9 — expanded width equals base width (no size change).
     val expandedCardWidth = if (globalLandscape) baseCardWidth else baseCardHeight * BACKDROP_ASPECT_RATIO
-    val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled
+    // Preserve the original poster and decode dimensions in Dynamic home. An explicitly
+    // enabled trailer preview still uses the existing backdrop expansion path.
+    val sameArtworkExpansion = sameArtworkFocusExpansion &&
+        effectivePosterShape == PosterShape.POSTER && !focusedPosterBackdropTrailerEnabled
+    val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled && !sameArtworkExpansion
 
     var isFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
@@ -148,6 +159,20 @@ fun ContentCard(
     val lastFocusedRef = remember { booleanArrayOf(false) }
 
     val isPlaceholderItem = item.poster == PLACEHOLDER_IMAGE_URL
+    val enlargePoster = sameArtworkExpansion && focusedPosterBackdropExpandEnabled && !isPlaceholderItem
+    // Reserve space only when explicitly requested. The original artwork is still measured
+    // at its base dimensions and enlarged by the graphics layer, not a larger image request.
+    val neighborPadding = if (enlargePoster && pushFocusNeighbors) {
+        val target = if (isFocused) baseCardWidth * 0.06f else 0.dp
+        if (instantFocusExpansion) target else {
+            val padding by animateDpAsState(
+                targetValue = target,
+                animationSpec = tween(durationMillis = if (isFocused) 300 else 150),
+                label = "posterNeighborSpacing"
+            )
+            padding
+        }
+    } else 0.dp
 
     if (effectiveExpandEnabled && !isPlaceholderItem) {
         LaunchedEffect(
@@ -165,8 +190,8 @@ fun ContentCard(
 
             isBackdropExpanded = false
             // Minimum debounce so rapid D-pad scrolling doesn't expand every card.
-            val backdropDelayMs = if (delaySeconds == 0) 370L else delaySeconds * 1000L
-            delay(backdropDelayMs)
+            val backdropDelayMs = if (instantFocusExpansion || delaySeconds == 0) 0L else delaySeconds * 1000L
+            if (backdropDelayMs > 0) delay(backdropDelayMs)
             if (isFocused && effectiveExpandEnabled &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
@@ -188,7 +213,7 @@ fun ContentCard(
         !isFocused && !isBackdropExpanded -> baseCardWidth
         else -> {
             val targetCardWidth = if (isBackdropExpanded) expandedCardWidth else baseCardWidth
-            val width by animateDpAsState(targetValue = targetCardWidth, label = "contentCardWidth")
+            val width by animateDpAsState(targetValue = targetCardWidth, animationSpec = if (instantFocusExpansion) snap() else tween(250), label = "contentCardWidth")
             width
         }
     }
@@ -231,7 +256,9 @@ fun ContentCard(
     Column(
         horizontalAlignment = Alignment.Start,
         modifier = modifier
+            .padding(horizontal = neighborPadding)
             .width(animatedCardWidth)
+            .zIndex(if (sameArtworkExpansion && isFocused) 1f else 0f)
             .recompositionHighlighter()
     ) {
         val context = LocalContext.current
@@ -277,7 +304,7 @@ fun ContentCard(
         val imageModel = remember(imageUrl, requestWidthPx, requestHeightPx, revalidationKey) {
             val builder = ImageRequest.Builder(context)
                 .data(imageUrl)
-                .crossfade(true)
+                .crossfade(!sameArtworkFocusExpansion)
                 .memoryCacheKey("${imageUrl}_${requestWidthPx}x${requestHeightPx}_v$revalidationKey")
                 .size(width = requestWidthPx, height = requestHeightPx)
             if (revalidationKey > 0) {
@@ -311,6 +338,7 @@ fun ContentCard(
         val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
 
         LightweightCard(
+            onTouchLongPress = onLongPress,
             onClick = {
                 if (longPressTriggered) {
                     longPressTriggered = false
@@ -330,6 +358,7 @@ fun ContentCard(
                                 onFocus(item)
                             } else {
                                 isBackdropExpanded = false
+                                longPressTriggered = false
                             }
                         }
                     } else {
@@ -390,7 +419,8 @@ fun ContentCard(
                 border = NuvioTheme.focusRing.border(posterCardStyle.focusedBorderWidth),
                 shape = cardShape
             ),
-            focusedScale = posterCardStyle.focusedScale
+            focusedScale = if (enlargePoster) 1.12f else posterCardStyle.focusedScale,
+            instantFocusScale = enlargePoster && instantFocusExpansion
         ) {
             Box(
                 modifier = Modifier
@@ -403,20 +433,14 @@ fun ContentCard(
                         style = cardDepthStyle
                     )
             ) {
+                var artworkReady by remember(imageUrl) { mutableStateOf(false) }
                 val isPlaceholderItem = imageUrl == PLACEHOLDER_IMAGE_URL
                 if (isPlaceholderItem) {
-                    val effectivePlaceholderShimmerOffsetState =
-                        placeholderShimmerOffsetState ?: rememberPlaceholderShimmerOffsetState(
-                            label = "classicPlaceholderShimmer"
-                        )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .semantics { this.contentDescription = item.name }
-                            .placeholderCardShimmer(
-                                shimmerOffsetState = effectivePlaceholderShimmerOffsetState,
-                                backgroundColor = NuvioTheme.colors.BackgroundCard
-                            )
+                            .background(NuvioTheme.colors.BackgroundCard)
                     )
                 } else if (!imageUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -426,10 +450,19 @@ fun ContentCard(
                         placeholder = backgroundPainter,
                         error = backgroundPainter,
                         fallback = backgroundPainter,
+                        onLoading = { artworkReady = false },
+                        onSuccess = { artworkReady = true },
+                        onError = { artworkReady = false },
                         contentScale = ContentScale.Crop
                     )
                 } else {
                     MonochromePosterPlaceholder(contentDescription = item.name)
+                }
+
+                if (sameArtworkFocusExpansion && !artworkReady && !item.id.startsWith("__placeholder_") && item.name.isNotBlank()) {
+                    Text(item.name, modifier = Modifier.align(Alignment.Center).padding(8.dp),
+                        textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 }
 
                 // Landscape mode: show clearlogo or title overlay on backdrop cards

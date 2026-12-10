@@ -56,6 +56,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextDirection
 import com.nuvio.tv.R
 import androidx.compose.ui.unit.dp
@@ -121,7 +123,10 @@ fun CatalogRowSection(
      *  Wide elements above (CW, collections) can point their D-pad down here. */
     entryFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,
-    listState: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+    listState: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex),
+    sameArtworkFocusExpansion: Boolean = false,
+    pushFocusNeighbors: Boolean = false,
+    instantFocusExpansion: Boolean = false
 ) {
     val catalogRowKey = remember(catalogRow) { catalogRow.stableKey() }
     val rowItemIdentities = remember(catalogRow.items) { catalogRow.stableItemKeys() }
@@ -268,6 +273,8 @@ fun CatalogRowSection(
         Modifier
     }
 
+    val rowInset = if (sameArtworkFocusExpansion) 52.dp else NuvioTheme.spacing.xxxl
+    val rowGap = if (sameArtworkFocusExpansion) 12.dp else NuvioTheme.spacing.sm
     val catalogContext = LocalContext.current
     val typeLabel = remember(catalogRow.rawType, catalogRow.apiType, catalogContext) {
         val raw = catalogRow.rawType.takeIf { it.isNotBlank() } ?: catalogRow.apiType
@@ -290,14 +297,14 @@ fun CatalogRowSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.md),
+                .padding(start = rowInset, end = rowInset, bottom = if (sameArtworkFocusExpansion) 8.dp else NuvioTheme.spacing.md),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.xs)) {
                 Text(
                     text = catalogTitle.ifBlank { " " },
-                    style = MaterialTheme.typography.headlineMedium.copy(
+                    style = (if (sameArtworkFocusExpansion) MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.headlineMedium).copy(
                         textDirection = catalogTitle.contentTextDirection()
                     ),
                     color = if (catalogTitle.isBlank()) Color.Transparent else NuvioTheme.colors.TextPrimary,
@@ -322,7 +329,7 @@ fun CatalogRowSection(
         val layoutDirection = LocalLayoutDirection.current
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl) {
-            val startPx = with(density) { NuvioTheme.spacing.xxxl.roundToPx() }
+            val startPx = with(density) { rowInset.roundToPx() }
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
             object : BringIntoViewSpec {
                 override val scrollAnimationSpec: AnimationSpec<Float> =
@@ -349,13 +356,7 @@ fun CatalogRowSection(
             }
         }
 
-        val usesPlaceholderShimmer = catalogRow.isLoading &&
-            catalogRow.items.firstOrNull()?.poster == PLACEHOLDER_IMAGE_URL
-        val placeholderShimmerOffsetState = if (usesPlaceholderShimmer) {
-            rememberPlaceholderShimmerOffsetState(label = "classicPlaceholderShimmer")
-        } else {
-            null
-        }
+        val placeholderShimmerOffsetState: androidx.compose.runtime.State<Float>? = null
 
         CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
         LazyRow(
@@ -387,8 +388,13 @@ fun CatalogRowSection(
                     }
                 }
                 .focusGroup(),
-            contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = 200.dp),
-            horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+            contentPadding = PaddingValues(
+                start = rowInset,
+                end = if (sameArtworkFocusExpansion) 52.dp else 200.dp,
+                top = if (sameArtworkFocusExpansion) posterCardStyle.height * 0.06f else 0.dp,
+                bottom = if (sameArtworkFocusExpansion) posterCardStyle.height * 0.06f else 0.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(rowGap)
         ) {
             itemsIndexed(
                 items = catalogRow.items,
@@ -430,6 +436,9 @@ fun CatalogRowSection(
                 ContentCard(
                     item = item,
                     posterCardStyle = posterCardStyle,
+                    sameArtworkFocusExpansion = sameArtworkFocusExpansion,
+                    pushFocusNeighbors = pushFocusNeighbors,
+                    instantFocusExpansion = instantFocusExpansion,
                     showLabels = showPosterLabels,
                     showImdbRatings = showImdbRatings,
                     placeholderShimmerOffsetState = placeholderShimmerOffsetState,

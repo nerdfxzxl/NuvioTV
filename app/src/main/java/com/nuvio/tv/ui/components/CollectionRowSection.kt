@@ -9,6 +9,11 @@ package com.nuvio.tv.ui.components
 import com.nuvio.tv.ui.theme.NuvioTheme
 import com.nuvio.tv.ui.util.contentTextDirection
 
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,8 +92,13 @@ fun CollectionRowSection(
     onItemFocused: (itemIndex: Int) -> Unit = {},
     onFolderFocused: (collection: Collection, folder: CollectionFolder) -> Unit = { _, _ -> },
     entryFocusRequester: FocusRequester? = null,
-    rowFocusRequester: FocusRequester = remember { FocusRequester() }
+    rowFocusRequester: FocusRequester = remember { FocusRequester() },
+    tileShapeOverride: PosterShape? = null,
+    onCustomizeRow: (() -> Unit)? = null,
+    compactLegacyPresentation: Boolean = false
 ) {
+    val rowInset = if (compactLegacyPresentation) 26.dp else NuvioTheme.spacing.xxxl
+    val rowGap = if (compactLegacyPresentation) 10.dp else NuvioTheme.spacing.lg
     val currentOnFolderClick by rememberUpdatedState(onFolderClick)
     val currentOnItemFocused by rememberUpdatedState(onItemFocused)
     val currentOnFolderFocused by rememberUpdatedState(onFolderFocused)
@@ -131,13 +142,13 @@ fun CollectionRowSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = NuvioTheme.spacing.xxxl, end = NuvioTheme.spacing.xxxl, bottom = NuvioTheme.spacing.md),
+                .padding(start = rowInset, end = rowInset, bottom = if (compactLegacyPresentation) 8.dp else NuvioTheme.spacing.md),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = collection.title,
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = (if (compactLegacyPresentation) MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.headlineMedium).copy(
                     textDirection = collection.title.contentTextDirection()
                 ),
                 color = NuvioTheme.colors.TextPrimary,
@@ -151,7 +162,7 @@ fun CollectionRowSection(
         val layoutDirection = LocalLayoutDirection.current
         val isRtl = layoutDirection == LayoutDirection.Rtl
         val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl) {
-            val startPx = with(density) { NuvioTheme.spacing.xxxl.roundToPx() }
+            val startPx = with(density) { rowInset.roundToPx() }
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
             object : BringIntoViewSpec {
                 override val scrollAnimationSpec: AnimationSpec<Float> =
@@ -196,8 +207,8 @@ fun CollectionRowSection(
                             ?: FocusRequester.Default
                     }
                     .focusGroup(),
-                contentPadding = PaddingValues(start = NuvioTheme.spacing.xxxl, end = 200.dp),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+                contentPadding = PaddingValues(start = rowInset, end = 200.dp),
+                horizontalArrangement = Arrangement.spacedBy(rowGap)
             ) {
                 itemsIndexed(
                     items = collection.folders,
@@ -219,6 +230,8 @@ fun CollectionRowSection(
                         folder = folder,
                         collection = collection,
                         posterCardStyle = posterCardStyle,
+                        tileShapeOverride = tileShapeOverride,
+                        onLongPress = onCustomizeRow,
                         onClick = remember(collection.id, folder.id) { { currentOnFolderClick(collection.id, folder.id) } },
                         onFocused = remember(index, folder.id) {
                             {
@@ -249,12 +262,17 @@ private fun FolderCard(
     onClick: () -> Unit,
     onFocused: () -> Unit,
     modifier: Modifier = Modifier,
-    focusRequester: FocusRequester = remember { FocusRequester() }
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    tileShapeOverride: PosterShape? = null,
+    onLongPress: (() -> Unit)? = null
 ) {
     val tileWidth: Dp
     val tileHeight: Dp
     var isFocused by remember { mutableStateOf(false) }
-    when (folder.tileShape) {
+    val tracker = rememberLongPressKeyTracker()
+    val latestLongPress by rememberUpdatedState(onLongPress)
+    val latestClick by rememberUpdatedState(onClick)
+    when (tileShapeOverride ?: folder.tileShape) {
         PosterShape.POSTER -> { tileWidth = posterCardStyle.width; tileHeight = posterCardStyle.height }
         PosterShape.LANDSCAPE -> { tileWidth = posterCardStyle.width * (16f / 9f); tileHeight = posterCardStyle.width }
         PosterShape.SQUARE -> { tileWidth = posterCardStyle.width; tileHeight = posterCardStyle.width }
@@ -277,6 +295,20 @@ private fun FolderCard(
         modifier = modifier
             .width(tileWidth)
             .height(tileHeight)
+            .then(if (onLongPress != null) Modifier
+                .onPreviewKeyEvent { event ->
+                    val native = event.nativeKeyEvent
+                    if (native.keyCode == AndroidKeyEvent.KEYCODE_MENU) {
+                        if (native.action == AndroidKeyEvent.ACTION_DOWN && native.repeatCount == 0) latestLongPress?.invoke()
+                        true
+                    } else tracker.handle(native, { code ->
+                        code == AndroidKeyEvent.KEYCODE_DPAD_CENTER || code == AndroidKeyEvent.KEYCODE_ENTER || code == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+                    }) { latestLongPress?.invoke() }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { latestClick() }, onLongPress = { latestLongPress?.invoke(); Unit })
+                }
+            else Modifier)
             .focusRequester(focusRequester)
             .onFocusChanged {
                 isFocused = it.isFocused

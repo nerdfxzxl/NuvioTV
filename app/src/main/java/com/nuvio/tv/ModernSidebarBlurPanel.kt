@@ -1,5 +1,9 @@
 package com.nuvio.tv
 
+import com.nuvio.tv.ui.util.phoneTap
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -189,12 +193,13 @@ internal fun ModernSidebarBlurPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.offset(y = (-12).dp),
+                modifier = Modifier,
                 verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm - NuvioTheme.spacing.xxs)
             ) {
                 drawerItems.forEachIndexed { index, item ->
@@ -287,7 +292,7 @@ private fun SidebarNavigationItem(
 
     Card(
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.phoneTap(onClick = onClick)
             .graphicsLayer {
                 scaleX = itemScale
                 scaleY = itemScale
@@ -390,7 +395,7 @@ private fun SidebarProfileItem(
     val backgroundColor = if (isFocused) Color.White.copy(alpha = 0.12f) else Color.Transparent
     Card(
         onClick = onClick,
-        modifier = modifier
+        modifier = modifier.phoneTap(onClick = onClick)
             .onFocusChanged {
                 isFocused = it.hasFocus
                 onFocusChanged(it.hasFocus)
