@@ -19,7 +19,7 @@ int rh_gl_supported(GfxModo m){
     case GFX_CARD:case GFX_COR:case GFX_ANEL:case GFX_ESQUELETO:
     case GFX_FUNDO_DIN:case GFX_ARTE:case GFX_TEXTO:case GFX_MARCA:
     case GFX_HERO:case GFX_HERO_CHEIO:case GFX_VEU_BAIXO:case GFX_VEU_TOPO:
-    case GFX_VEU_CARD:case GFX_BRILHO_TOPO:case GFX_AVATAR:case GFX_PLAY:return 1;
+    case GFX_VEU_CARD:case GFX_BRILHO_TOPO:case GFX_AVATAR:case GFX_DISCO:case GFX_PLAY:return 1;
     default:return 0;
     }
 }

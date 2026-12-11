@@ -113,6 +113,7 @@ internal fun NativeHomeRoute(
             (if(cwReady)uiState else uiState.copy(continueWatchingItems=emptyList(),upcomingItems=emptyList())) to styles
         }
         val latestProjection by rememberUpdatedState(projection)
+        // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
         val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,
             uiState.focusedPosterBackdropExpandEnabled,uiState.focusedPosterBackdropExpandDelaySeconds){
             NativeEngineConfig(labels=uiState.posterLabelsEnabled,hero=uiState.heroSectionEnabled,

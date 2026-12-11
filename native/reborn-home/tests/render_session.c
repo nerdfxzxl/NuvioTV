@@ -26,15 +26,26 @@ int main(void){
     assert(rh_render_key(&s,RH_NAV_DOWN,0,0)==RH_HOME_MOVED);
     trace=(Trace){0};rh_render_frame(&s,116,.016f,&sink,&trace);
     assert(trace.count<=RH_CARD_WINDOW*2 && trace.focus==1 && trace.open==1);
+    /* Trailer autoplay has no input to native expansion. A later metadata
+     * publication must preserve the already-settled expansion. */
+    cfg.instant=0;cfg.reduced=0;assert(rh_render_configure(&s,&cfg));
+    trace=(Trace){0};rh_render_frame(&s,400,.016f,&sink,&trace);assert(trace.open>.99f);
+    snap.generation=2;assert(rh_render_publish(&s,&snap,specs));
+    trace=(Trace){0};rh_render_frame(&s,416,.016f,&sink,&trace);
+    assert(trace.focus==1&&trace.open>.99f);
+    cfg.expand=0;cfg.instant=1;cfg.reduced=1;assert(rh_render_configure(&s,&cfg));
+    trace=(Trace){0};rh_render_frame(&s,432,.016f,&sink,&trace);assert(trace.open==0);
+    cfg.expand=1;assert(rh_render_configure(&s,&cfg));
+    trace=(Trace){0};rh_render_frame(&s,448,.016f,&sink,&trace);assert(trace.open==1);
     assert(rh_render_key(&s,RH_NAV_DOWN,0,0)==RH_HOME_MOVED);
-    trace=(Trace){0};rh_render_frame(&s,132,.016f,&sink,&trace);
+    trace=(Trace){0};rh_render_frame(&s,464,.016f,&sink,&trace);
     assert(s.stage_split && trace.stage==1 && trace.focus==1);
     assert(rh_render_key(&s,RH_NAV_RIGHT,0,0)==RH_HOME_MOVED);
-    rh_render_frame(&s,148,.016f,NULL,NULL);
+    rh_render_frame(&s,480,.016f,NULL,NULL);
     assert(s.state[1].stage.position==(float)s.home.focus.coluna);
     assert(rh_render_key(&s,RH_NAV_BACK,0,0)==RH_HOME_MOVED);
     assert(rh_render_key(&s,RH_NAV_BACK,0,0)==RH_HOME_MOVED);
-    rh_render_frame(&s,164,.016f,NULL,NULL);assert(s.home.hero_focus&&!s.stage_split);
+    rh_render_frame(&s,496,.016f,NULL,NULL);assert(s.home.hero_focus&&!s.stage_split);
     assert(!rh_render_publish(&s,&snap,specs));
     puts("PASS unified render session, bounded long-row work, expansion, Stage and hero navigation");
     return 0;

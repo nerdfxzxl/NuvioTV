@@ -14,6 +14,8 @@ void rh_text_destroy(RhTextCache *c);
 void rh_text_destroy_context(RhTextCache *c,int valid);
 void rh_text_begin(RhTextCache *c);
 RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *utf8,float scale,unsigned rgb);
+/* Width participates in the cache key. Caller clips to the available height. */
+RhTextLine rh_text_block(RhTextCache *c,TxtEstilo style,const char *utf8,float scale,unsigned rgb,float width);
 int rh_text_draw(RhTextCache *c,RhTextLine line,float x,float y,float alpha);
 unsigned rh_text_rasterized(const RhTextCache *c);
 #endif

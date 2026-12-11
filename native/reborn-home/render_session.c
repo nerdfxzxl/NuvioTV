@@ -2,6 +2,7 @@
 #include "layout.h"
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 /* A render-thread adapter of Legacy's home_atualizar/home_desenhar order.
  * Geometry, focus, stage and expansion use the previously extracted kernels.
  * Descriptors are consumed by the future original GL drawing backend. */
@@ -29,11 +30,32 @@ int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConf
     if(!s || !p || p->count<0 || p->count>RH_HOME_MAX_ROWS || (p->count && (!p->rows || !rows)))return 0;
     RhRowGeometry g[RH_HOME_MAX_ROWS];
     if(!measure(s,p,rows,0,g) || !measure(s,p,rows,1,g))return 0;
-    if(!rh_home_publish(&s->home,p))return 0;
+    RhHomeSnapshot previous=s->home.snapshot;
+    RhExpansion expansion=s->expansion;
+    RhRenderRowState *keep=p->count?calloc((size_t)p->count,sizeof *keep):NULL;
+    if(!rh_home_publish(&s->home,p)){free(keep);return 0;}
+    int exp_row=-1,exp_col=-1;
+    /* Metadata and pagination publications must not collapse the focused
+     * poster or restart Stage. Keep only slots with the same full identity. */
+    if(keep)for(int i=0;i<p->count;i++)for(int j=0;j<previous.count;j++){
+        const RhHomeRow *a=&previous.rows[j],*b=&p->rows[i];
+        if(strcmp(a->key,b->key)||a->geometry.type!=b->geometry.type||s->rows[j].preference!=rows[i].preference||s->rows[j].size_factor!=rows[i].size_factor)continue;
+        keep[i]=s->state[j];
+        int stage_same=1;
+        for(int k=0;k<RH_CARD_WINDOW;k++){
+            int c=keep[i].tag[k]-1;if(c<0)continue;
+            if(c>=a->count||c>=b->count||strcmp(a->items[c].id,b->items[c].id)||strcmp(a->items[c].type,b->items[c].type)){
+                keep[i].tag[k]=0;keep[i].cards[k]=(RhCardAnim){0};stage_same=0;
+            }else if(j==expansion.row&&c==expansion.col){exp_row=i;exp_col=c;}
+        }
+        if(!stage_same)keep[i].stage=(RhStage){0};
+        break;
+    }
     if(p->count)memcpy(s->rows,rows,(size_t)p->count*sizeof *rows);
-    /* Catalog replacement resets visual slots just as Legacy rebuild does;
-     * navigation remains restored by key/id in rh_home_publish. */
-    memset(s->state,0,sizeof s->state);rh_expansion_reset(&s->expansion);
+    memset(s->state,0,sizeof s->state);
+    if(keep){memcpy(s->state,keep,(size_t)p->count*sizeof *keep);free(keep);}
+    rh_expansion_reset(&s->expansion);
+    if(exp_row>=0){s->expansion=expansion;s->expansion.row=exp_row;s->expansion.col=exp_col;}
     s->geometry_dirty=1;return 1;
 }
 int rh_render_configure(RhRenderSession *s,const RhRenderConfig *cfg){

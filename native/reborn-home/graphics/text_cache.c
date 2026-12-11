@@ -9,7 +9,7 @@
 #define MIN_RASTER 4
 #define MAX_RASTER 64
 #define FRAME_MS 24.0
-typedef struct {char *s;unsigned hash,rgb;int style,px,scale_q;uint64_t used,frame;RhTextLine line;size_t bytes;} Entry;
+typedef struct {char *s;unsigned hash,rgb;int style,px,scale_q,wrap_px;uint64_t used,frame;RhTextLine line;size_t bytes;} Entry;
 typedef struct {TTF_Font *font;int size,weight;uint64_t used;} Face;
 struct RhTextCache {
     RhGles *gl;char *paths[6];size_t budget,bytes;uint64_t frame,serial;
@@ -58,7 +58,7 @@ void rh_text_destroy_context(RhTextCache *c,int valid){
 }
 void rh_text_destroy(RhTextCache *c){rh_text_destroy_context(c,1);}
 void rh_text_begin(RhTextCache *c){c->frame++;c->frame_count=0;c->frame_ms=0;}
-RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale,unsigned rgb){
+static RhTextLine text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale,unsigned rgb,int wrap_px){
     RhTextLine empty={0};int size,weight;
     if(!c||!s||!*s||strlen(s)>8192||!isfinite(scale)||scale<.25f||scale>4||
         !rh_text_style(style,&size,&weight))return empty;
@@ -66,13 +66,13 @@ RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale
     if(px<1)px=1;
     unsigned hash=2166136261u;
     for(const unsigned char *p=(const unsigned char *)s;*p;p++){hash^=*p;hash*=16777619u;}
-    hash^=(unsigned)style*16777619u^(unsigned)q^rgb;
+    hash^=(unsigned)style*16777619u^(unsigned)q^rgb^(unsigned)wrap_px*2654435761u;
     int free_slot=-1;
     /* Full probe across deletions: never aliases truncated UTF-8 keys. */
     for(int k=0;k<LINES;k++){
         int i=(int)((hash+(unsigned)k)%LINES);Entry *e=&c->lines[i];
         if(!e->s){if(free_slot<0)free_slot=i;continue;}
-        if(e->hash==hash&&e->style==(int)style&&e->scale_q==q&&e->rgb==rgb&&!strcmp(e->s,s)){
+        if(e->hash==hash&&e->style==(int)style&&e->scale_q==q&&e->wrap_px==wrap_px&&e->rgb==rgb&&!strcmp(e->s,s)){
             e->used=++c->serial;e->frame=c->frame;return e->line;
         }
     }
@@ -80,7 +80,7 @@ RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale
     c->frame_count++;Uint64 start=SDL_GetPerformanceCounter();
     TTF_Font *f=face(c,px,weight);if(!f)return empty;
     SDL_Color color={(Uint8)(rgb>>16),(Uint8)(rgb>>8),(Uint8)rgb,255};
-    SDL_Surface *raw=TTF_RenderUTF8_Blended(f,s,color);
+    SDL_Surface *raw=wrap_px>0?TTF_RenderUTF8_Blended_Wrapped(f,s,color,(Uint32)wrap_px):TTF_RenderUTF8_Blended(f,s,color);
     if(!raw)return empty;
     SDL_Surface *cv=SDL_ConvertSurfaceFormat(raw,SDL_PIXELFORMAT_RGBA32,0);SDL_FreeSurface(raw);
     if(!cv)return empty;
@@ -101,10 +101,17 @@ RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale
     RhTextLine line={tex,cv->w/(q/1000.0f),cv->h/(q/1000.0f),cv->w,cv->h};
     SDL_FreeSurface(cv);
     if(!tex||glGetError()!=GL_NO_ERROR){if(tex)glDeleteTextures(1,&tex);free(key);return empty;}
-    c->lines[slot]=(Entry){key,hash,rgb,style,px,q,++c->serial,c->frame,line,bytes};
+    c->lines[slot]=(Entry){key,hash,rgb,style,px,q,wrap_px,++c->serial,c->frame,line,bytes};
     c->bytes+=bytes;c->rasterized++;
     c->frame_ms+=(double)(SDL_GetPerformanceCounter()-start)*1000/SDL_GetPerformanceFrequency();
     return line;
+}
+RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale,unsigned rgb){
+    return text_line(c,style,s,scale,rgb,0);
+}
+RhTextLine rh_text_block(RhTextCache *c,TxtEstilo style,const char *s,float scale,unsigned rgb,float width){
+    if(!isfinite(width)||!isfinite(scale)||width<1||width*scale>4096)return (RhTextLine){0};
+    return text_line(c,style,s,scale,rgb,(int)fmaxf(1,floorf(width*scale)));
 }
 int rh_text_draw(RhTextCache *c,RhTextLine l,float x,float y,float alpha){
     if(!c||!l.tex)return 0;
