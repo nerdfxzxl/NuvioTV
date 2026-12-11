@@ -22,3 +22,12 @@ Source references for implementation are layout.h, fileiras.c (72/126 dp, maxima
 ## Build recovery
 
 Run 48600902763 and candidate 50a55854061065cdd5dd83dd442afe6741c0f4e2 run 48601464534 both stopped before tests at CatalogRowSection.kt line 437. The displacement branch referred to a landscape variable scoped to another item. Commit 2cec57ef070f05038393c0a6220c0df58bd69d5b reads LocalLandscapePosterMode.current in the card composition. Local check-batch2.py passed again. Verify run 48703562284 for this correction. No previous run from Batch 2 produced an installable candidate.
+
+## Verified candidate #10 — 11 December 2026
+
+Run 48703562284 hit Maven HTTP 429. Its retry passed compilation, tests and assembly, then failed the text-based certificate comparison. No APK was uploaded. 4485d53131f1d98182b8baa5e78b7d883255fd50 switched to comparing DER certificates from apksigner verification and the authorized key alias. Run [48705805433](https://github.com/nerdfxzxl/NuvioTV/actions/runs/48705805433) passed all gates including tests, generated QR configuration, identity, signature, ARM and all other bridge SHA-256 comparisons. The signer SHA-256 was 89916ccd8f05eb9fa07677a53cb7345724e58f70f6464bd02986a1acd2e0745c. Artifact digests matched the signed files.
+
+- [Reborn-home-armeabi-v7a.apk](https://github.com/nerdfxzxl/NuvioTV/actions/runs/48705805433/artifacts/16485057977) sha256:f489ef573d706229ee657b6cc103561d2bffcff98f2d421fbcd3a8620734d1a3
+- [Reborn-home-arm64-v8a.apk](https://github.com/nerdfxzxl/NuvioTV/actions/runs/48705805433/artifacts/16484577699) sha256:90821f4a7dbcd2571542ebfe93af4213d53130ee939baf48120d557f9b77ceec
+
+Artifacts expire December 25. Install independently from #5. Next step is [hardware acceptance](REBORN_TV_CHECK.md). Check proportional alignment, typography, clock states, focus restoration, navigation, startup and scrolling on the Xiaomi TV, gestures on the phone, live login and playback. No device traces or visual acceptance yet. The drawer uses Android icons and the clock includes a local activity summary, not the full native notification system. The Compose image loader has no custom GL upload scheduler. Use evidence from the same-device comparison before further renderer changes.
