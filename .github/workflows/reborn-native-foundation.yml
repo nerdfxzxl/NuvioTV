@@ -2,7 +2,7 @@ name: Reborn Native Home Foundation
 on:
   push:
     branches: [feature/reborn-native-home-replacement]
-    paths: ["native/reborn-home/**", "app/src/main/java/com/nuvio/tv/nativeui/**", "app/src/test/java/com/nuvio/tv/nativeui/**", "app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt", "app/src/main/java/com/nuvio/tv/MainActivity.kt", "app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt", "app/build.gradle.kts", "tools/reborn/**", ".github/workflows/reborn-native-foundation.yml"]
+    paths: ["native/reborn-home/**", "app/src/main/java/com/nuvio/tv/nativeui/**", "app/src/test/java/com/nuvio/tv/nativeui/**", "app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt", "app/src/main/java/com/nuvio/tv/MainActivity.kt", "app/src/main/java/com/nuvio/tv/ui/util/PhoneDpadGestureController.kt", "app/src/main/java/com/nuvio/tv/ui/util/PhoneNavigationWindow.kt", "app/src/test/java/com/nuvio/tv/ui/util/PhoneDpadGestureRecognizerTest.kt", "app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt", "app/build.gradle.kts", "tools/reborn/**", ".github/workflows/reborn-native-foundation.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
           fetch-depth: 0
       - name: Protect existing verified player and application wiring
         run: |
-          git diff --exit-code 4b8b12bac4e4adeb972c242ad8cf4ea68e3d796e -- app native/usenet DV7 ':!app/src/main/java/com/nuvio/tv/nativeui/**' ':!app/src/test/java/com/nuvio/tv/nativeui/**' ':!app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt' ':!app/src/main/java/com/nuvio/tv/MainActivity.kt' ':!app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt' ':!app/build.gradle.kts'
+          git diff --exit-code 4b8b12bac4e4adeb972c242ad8cf4ea68e3d796e -- app native/usenet DV7 ':!app/src/main/java/com/nuvio/tv/nativeui/**' ':!app/src/test/java/com/nuvio/tv/nativeui/**' ':!app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt' ':!app/src/main/java/com/nuvio/tv/MainActivity.kt' ':!app/src/main/java/com/nuvio/tv/ui/util/PhoneDpadGestureController.kt' ':!app/src/main/java/com/nuvio/tv/ui/util/PhoneNavigationWindow.kt' ':!app/src/test/java/com/nuvio/tv/ui/util/PhoneDpadGestureRecognizerTest.kt' ':!app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt' ':!app/build.gradle.kts'
           git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player DV7
       - name: Install offscreen GLES test dependencies
         run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri libsdl2-dev libsdl2-ttf-dev fonts-dejavu-core
@@ -138,7 +138,7 @@ jobs:
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             test -s "app/build/generated/reborn-home/jniLibs/$abi/libreborn_home.so"
           done
-          ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.nativeui.*' :app:mergeFullReleaseNativeLibs :app:mergeFullReleaseAssets --stacktrace
+          ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.nativeui.*' --tests 'com.nuvio.tv.ui.util.PhoneDpadGestureRecognizerTest' :app:mergeFullReleaseNativeLibs :app:mergeFullReleaseAssets --stacktrace
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             find app/build/intermediates/merged_native_libs -path "*/$abi/libreborn_home.so" -print -quit | grep -q libreborn_home.so
           done

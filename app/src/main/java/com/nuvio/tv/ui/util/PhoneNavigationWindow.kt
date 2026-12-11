@@ -1,11 +1,7 @@
 package com.nuvio.tv.ui.util
 
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.ViewConfiguration
 import android.view.Window
 import android.widget.EditText
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,18 +40,11 @@ internal fun PhoneDpadDialogEffect() {
             onDispose { }
         } else {
             var intercept = false
-            val controller = PhoneDpadGestureController(context) { code, longPress ->
-                if (window.decorView.isInTouchMode) {
+            val controller = PhoneDpadGestureController(context) { event ->
+                if (event.action == KeyEvent.ACTION_DOWN && window.decorView.isInTouchMode) {
                     (window.currentFocus ?: window.decorView).requestFocusFromTouch()
                 }
-                val now = SystemClock.uptimeMillis()
-                val down = if (longPress) now - ViewConfiguration.getLongPressTimeout() else now
-                fun event(action: Int, time: Long, repeat: Int = 0, flags: Int = 0) =
-                    KeyEvent(down, time, action, code, repeat, 0,
-                        KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags, InputDevice.SOURCE_DPAD)
-                delegate.dispatchKeyEvent(event(KeyEvent.ACTION_DOWN, down))
-                if (longPress) delegate.dispatchKeyEvent(event(KeyEvent.ACTION_DOWN, now, 1, KeyEvent.FLAG_LONG_PRESS))
-                delegate.dispatchKeyEvent(event(KeyEvent.ACTION_UP, now))
+                delegate.dispatchKeyEvent(event)
             }
             val callback = object : Window.Callback by delegate {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean {

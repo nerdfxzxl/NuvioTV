@@ -1514,18 +1514,11 @@ open class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun emitPhoneGestureKey(code: Int, longPress: Boolean) {
-        if (window.decorView.isInTouchMode) {
+    private fun emitPhoneGestureKey(event: KeyEvent) {
+        if (event.action == KeyEvent.ACTION_DOWN && window.decorView.isInTouchMode) {
             (currentFocus ?: window.decorView).requestFocusFromTouch()
         }
-        val now = SystemClock.uptimeMillis()
-        val down = if (longPress) now - ViewConfiguration.getLongPressTimeout() else now
-        fun event(action: Int, time: Long, repeat: Int = 0, flags: Int = 0) =
-            KeyEvent(down, time, action, code, repeat, 0,
-                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags, InputDevice.SOURCE_DPAD)
-        dispatchKeyEvent(event(KeyEvent.ACTION_DOWN, down))
-        if (longPress) dispatchKeyEvent(event(KeyEvent.ACTION_DOWN, now, 1, KeyEvent.FLAG_LONG_PRESS))
-        dispatchKeyEvent(event(KeyEvent.ACTION_UP, now))
+        dispatchKeyEvent(event)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
