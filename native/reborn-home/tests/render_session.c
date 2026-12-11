@@ -66,6 +66,19 @@ int main(void){
     rh_render_touch_resume(&s);
     assert(!s.free_y&&!s.free_x[0]&&s.home.focus.fileira==0&&s.home.focus.coluna>0);
     assert(s.home.focus.coluna==s.home.focus.colunaLembrada[0]);
-    puts("PASS unified render session, bounded long-row work, expansion, Stage and hero navigation");
+    RhRowGeometry stack;
+    assert(rh_dynamic_measure(&cfg.geometry,FILEIRA_TOP10,FIL_TIPO_TOP10,1,1,&stack));
+    RhHomeRow ranked[]={{"ranked",items,50,1,stack}};
+    RhHomeSnapshot rankedSnap={ranked,1,0,1};
+    RhRowConfig rankedCfg[]={{FIL_TIPO_TOP10,1,1,{0}}};
+    rh_render_reset(&s,&cfg);assert(rh_render_publish(&s,&rankedSnap,rankedCfg));
+    assert(s.home.focus.nColunas[0]==1&&s.rows[0].stacked);
+    assert(rh_render_stack_open(&s,0));assert(s.home.focus.nColunas[0]==51&&!s.rows[0].stacked);
+    assert(rh_render_key(&s,RH_NAV_RIGHT,0,0)==RH_HOME_MOVED);
+    rankedSnap.generation=2;assert(rh_render_publish(&s,&rankedSnap,rankedCfg));assert(!s.rows[0].stacked);
+    rh_render_reset(&s,&cfg);assert(rh_render_publish(&s,&rankedSnap,rankedCfg));
+    assert(rh_render_restore(&s,0,15)&&s.home.focus.coluna==15&&s.home.scroll_x[0]>0&&!s.rows[0].stacked);
+    assert(!rh_render_restore(&s,0,2));
+    puts("PASS render session, expansion, Stage, touch, stacked ranking and stable restore");
     return 0;
 }

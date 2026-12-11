@@ -49,9 +49,12 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
     if(!data||len>RH_WIRE_MAX)return 0;
     Reader rd={data,len};uint32_t magic;int declared=0;
     RhServiceCatalog *c=calloc(1,sizeof *c);if(!c)return 0;
-    if(!u32(&rd,&magic)||magic!=0x52424832u||!u64(&rd,&c->epoch)||!c->epoch||
+    if(!u32(&rd,&magic)||magic!=0x52424833u||!u64(&rd,&c->epoch)||!c->epoch||
         !u64(&rd,&c->revision)||!c->revision||!number(&rd,&c->count,RH_HOME_MAX_ROWS)||
-        !number(&rd,&declared,RH_HOME_MAX_ITEMS)||!number(&rd,&c->hero_count,RH_HERO_MAX))goto bad;
+        !number(&rd,&declared,RH_HOME_MAX_ITEMS)||!number(&rd,&c->hero_count,RH_HERO_MAX)||
+        !number(&rd,&c->restore_row,c->count)||!number(&rd,&c->restore_col,RH_HOME_MAX_ITEMS))goto bad;
+    if((c->restore_row==0)!=(c->restore_col==0))goto bad;
+    c->restore_row--;c->restore_col--;
     c->rows=calloc((size_t)c->count,sizeof *c->rows);
     c->heroes=calloc((size_t)c->hero_count,sizeof *c->heroes);
     if((c->count&&!c->rows)||(c->hero_count&&!c->heroes))goto bad;
@@ -71,6 +74,7 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
         for(int j=0;j<r->count;j++)if(!card(&rd,&r->cards[j]))goto bad;
     }
     if(total!=declared)goto bad;
+    if(c->restore_row>=0&&c->restore_col>=c->rows[c->restore_row].count)goto bad;
     for(int j=0;j<c->hero_count;j++)if(!card(&rd,&c->heroes[j]))goto bad;
     if(rd.left)goto bad;
     c->home_rows=calloc((size_t)c->count,sizeof *c->home_rows);
@@ -101,7 +105,7 @@ int rh_catalog_prepare(RhServiceCatalog *c,const RhRenderConfig *cfg){
         s->variant.folder_style=r->kind==RH_ROW_FOLDER&&r->preference?reborn_tipoDaEscolha(r->preference):FILEIRA_CATALOGOS;
         s->stacked=t==FILEIRA_TOP10;
         RhHomeRow *h=&c->home_rows[i];
-        h->key=r->key;h->items=r->count?&c->identities[offset]:NULL;h->count=r->count;h->view_all=r->view_all;
+        h->key=r->key;h->items=r->count?&c->identities[offset]:NULL;h->count=r->count;h->view_all=r->view_all||(s->stacked&&r->kind==RH_ROW_CATALOG&&r->count>0);
         for(int j=0;j<r->count;j++){
             RhServiceCard *p=&r->cards[j];c->identities[offset++]=(RhItemIdentity){p->id,p->type};
         }
@@ -118,7 +122,7 @@ int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServi
         if(kind==RH_ACTION_LOAD||kind==RH_ACTION_MORE){if(col!=-1)return 0;
             if(kind==RH_ACTION_LOAD&&r->kind!=RH_ROW_LOADING)return 0;
             if(kind==RH_ACTION_MORE&&r->kind!=RH_ROW_CATALOG)return 0;
-        } else if(kind==RH_ACTION_SEE_ALL){if(!r->view_all||col!=r->count)return 0;}
+        } else if(kind==RH_ACTION_SEE_ALL){if((!r->view_all&&!(c->configs[row].stacked&&r->kind==RH_ROW_CATALOG))||col!=r->count)return 0;}
         else if(col<0||col>=r->count)return 0;
         else if(kind==RH_ACTION_FOLDER&&r->kind!=RH_ROW_FOLDER)return 0;
         else if(kind==RH_ACTION_CONTINUE&&r->kind!=RH_ROW_CONTINUE&&r->kind!=RH_ROW_UPCOMING)return 0;

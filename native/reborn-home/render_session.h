@@ -25,7 +25,7 @@ typedef struct {
     RhRowConfig rows[RH_HOME_MAX_ROWS];
     RhRenderRowState state[RH_HOME_MAX_ROWS];
     RhExpansion expansion;
-    int stage_split,geometry_dirty,free_y;
+    int stage_split,geometry_dirty,free_y,user_interacted,restored;
     unsigned char free_x[RH_HOME_MAX_ROWS];
 } RhRenderSession;
 typedef struct {
@@ -56,6 +56,8 @@ int rh_render_touch_delta(RhRenderSession *s,int target,float delta);
 void rh_render_touch_resume(RhRenderSession *s);
 void rh_render_touch_select(RhRenderSession *s,int row,int col);
 void rh_render_touch_clear(RhRenderSession *s);
+int rh_render_stack_open(RhRenderSession *s,int row);
+int rh_render_restore(RhRenderSession *s,int row,int col);
 RhHomeAction rh_render_key(RhRenderSession *s,RhHomeKey key,int repeat,int menu_top);
 void rh_render_release(RhRenderSession *s,RhHomeKey key);
 /* Render thread only; sink consumes descriptors immediately. No allocation,

@@ -19,7 +19,7 @@ int main(int argc,char **argv){
     RhCatalogMailbox box;assert(rh_mailbox_init(&box)&&rh_mailbox_begin(&box,7));
     assert(rh_mailbox_offer(&box,c));
     RhServiceCatalog *active=NULL;assert(rh_service_apply(&box,&session,&active));
-    assert(active&&session.home.hero_focus&&session.home.snapshot.count==4);
+    assert(active&&session.home.hero_focus&&session.home.snapshot.count==4&&active->restore_row==-1);
     assert(active->home_rows[1].geometry.type==FILEIRA_TOP10_NUM);
     assert(active->home_rows[3].geometry.type==FILEIRA_CATALOGOS);
     RhServiceAction a;

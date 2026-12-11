@@ -17,7 +17,7 @@ typedef struct {
 } RhServiceRow;
 typedef struct {
     uint64_t epoch,revision;
-    int count,hero_count;
+    int count,hero_count,restore_row,restore_col;
     RhServiceRow *rows;
     RhServiceCard *heroes;
     RhHomeRow *home_rows;

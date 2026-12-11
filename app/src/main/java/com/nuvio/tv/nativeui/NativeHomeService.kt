@@ -14,12 +14,15 @@ internal class NativeHomeService(private val viewModel: HomeViewModel) {
     private var epoch=0L
     private var revision=0L
     @Volatile private var profile:Int?=null
+    private var restoration:com.nuvio.tv.ui.screens.home.HomeScreenFocusState?=null
     fun begin(profileId:Int):Long {
         require(viewModel.profileManager.activeProfileId.value==profileId)
-        profile=profileId;revision=0;owner.begin(++epoch);return epoch
+        profile=profileId;revision=0
+        restoration=viewModel.focusState.value.takeIf { it.hasSavedFocus }
+        owner.begin(++epoch);return epoch
     }
     fun revoke():Long {
-        profile=null;revision=0;owner.begin(++epoch);return epoch
+        profile=null;revision=0;restoration=null;owner.begin(++epoch);return epoch
     }
     fun offer(profileId:Int,styles:Map<String,NativeStyle>):ByteArray? {
         if(profile!=profileId||viewModel.profileManager.activeProfileId.value!=profileId)return null
@@ -29,13 +32,14 @@ internal class NativeHomeService(private val viewModel: HomeViewModel) {
     }
     suspend fun prepare(profileId:Int,state:HomeUiState,styles:Map<String,NativeStyle>):ByteArray? {
         if(profile!=profileId||viewModel.profileManager.activeProfileId.value!=profileId)return null
-        val e=epoch;val rev=++revision
+        val e=epoch;val rev=++revision;val saved=restoration
         val (snapshot,wire)=withContext(Dispatchers.Default) {
-            val s=projectNativeHome(state,e,rev,styles)
+            val row=saved?.focusedRowKey
+            val s=projectNativeHome(state,e,rev,styles).restore(row,row?.let { saved.focusedItemKeyByRow[it] },saved?.focusedItemIndex?:0)
             s to s.encode()
         }
         if(epoch!=e||profile!=profileId||viewModel.profileManager.activeProfileId.value!=profileId)return null
-        return if(owner.offer(snapshot))wire else null
+        return if(owner.offer(snapshot)){if(snapshot.restoreRow>=0)restoration=null;wire}else null
     }
     fun row(a:NativeAction):NativeRow<NativeTarget,NativeRowTarget>? =
         if(profile==viewModel.profileManager.activeProfileId.value)owner.activeRow(a) else null

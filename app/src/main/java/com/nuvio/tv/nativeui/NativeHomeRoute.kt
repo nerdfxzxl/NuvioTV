@@ -88,7 +88,7 @@ internal fun NativeHomeRoute(
         val actionHandler by rememberUpdatedState<(NativeAction)->Unit>({ a ->
             if(service.accepts(a)){
                 when(a.kind){
-                    NativeActionKind.HOST -> if(a.col==2||a.col==6)hostCommand()
+                    NativeActionKind.HOST -> if(a.col==2||a.col==3||a.col==6)hostCommand()
                     NativeActionKind.STYLE -> service.row(a)?.let { row ->
                         styleTarget=NativeStyleTarget(row.key,row.title,row.style,row.cards.getOrNull(a.col)?.target)
                     }

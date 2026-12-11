@@ -30,5 +30,6 @@ int rh_service_apply(RhCatalogMailbox *m,RhRenderSession *s,RhServiceCatalog **a
     if(!rh_catalog_prepare(next,&s->config)||!rh_render_publish(s,&next->home,next->configs)){
         rh_catalog_free(next);return 0;
     }
+    if(next->restore_row>=0)(void)rh_render_restore(s,next->restore_row,next->restore_col);
     rh_catalog_free(*active);*active=next;return 1;
 }

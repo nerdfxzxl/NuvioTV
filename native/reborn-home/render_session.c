@@ -35,13 +35,14 @@ int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConf
     RhRenderRowState *keep=p->count?calloc((size_t)p->count,sizeof *keep):NULL;
     if(!rh_home_publish(&s->home,p)){free(keep);return 0;}
     int exp_row=-1,exp_col=-1;
-    unsigned char free_keep[RH_HOME_MAX_ROWS]={0};
+    unsigned char free_keep[RH_HOME_MAX_ROWS]={0},stack_keep[RH_HOME_MAX_ROWS]={0};
     /* Metadata and pagination publications must not collapse the focused
      * poster or restart Stage. Keep only slots with the same full identity. */
     if(keep)for(int i=0;i<p->count;i++)for(int j=0;j<previous.count;j++){
         const RhHomeRow *a=&previous.rows[j],*b=&p->rows[i];
         if(strcmp(a->key,b->key)||a->geometry.type!=b->geometry.type||s->rows[j].preference!=rows[i].preference||s->rows[j].size_factor!=rows[i].size_factor)continue;
         keep[i]=s->state[j];free_keep[i]=s->free_x[j];
+        stack_keep[i]=rows[i].stacked&&!s->rows[j].stacked;
         int stage_same=1;
         for(int k=0;k<RH_CARD_WINDOW;k++){
             int c=keep[i].tag[k]-1;if(c<0)continue;
@@ -53,6 +54,13 @@ int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConf
         break;
     }
     if(p->count)memcpy(s->rows,rows,(size_t)p->count*sizeof *rows);
+    for(int i=0;i<p->count;i++){
+        if(stack_keep[i])s->rows[i].stacked=0;
+        if(s->rows[i].stacked&&p->rows[i].count>0){
+            s->home.focus.nColunas[i]=1;s->home.focus.colunaLembrada[i]=0;s->home.scroll_x[i]=0;
+            if(s->home.focus.fileira==i)s->home.focus.coluna=0;
+        }
+    }
     memcpy(s->free_x,free_keep,sizeof s->free_x);
     memset(s->state,0,sizeof s->state);
     if(keep){memcpy(s->state,keep,(size_t)p->count*sizeof *keep);free(keep);}
@@ -75,6 +83,29 @@ static int refresh(RhRenderSession *s){
     if(!s->geometry_dirty && stage==s->stage_split)return 1;
     if(!measure(s,&s->home.snapshot,s->rows,stage,s->home.geometry))return 0;
     s->stage_split=stage;s->geometry_dirty=0;return 1;
+}
+int rh_render_stack_open(RhRenderSession *s,int row){
+    if(!s||row<0||row>=s->home.snapshot.count||!s->rows[row].stacked)return 0;
+    const RhHomeRow *r=&s->home.snapshot.rows[row];
+    if(!r->count)return 0;
+    s->rows[row].stacked=0;s->home.focus.nColunas[row]=r->count+r->view_all;
+    s->home.focus.colunaLembrada[row]=0;s->home.scroll_x[row]=0;s->home.velocity_x[row]=0;
+    if(s->home.focus.fileira==row)s->home.focus.coluna=0;
+    memset(&s->state[row],0,sizeof s->state[row]);
+    s->geometry_dirty=1;return refresh(s);
+}
+int rh_render_restore(RhRenderSession *s,int row,int col){
+    if(!s||!s->home.published||s->user_interacted||s->restored||row<0||row>=s->home.snapshot.count||
+        col<0||col>=s->home.snapshot.rows[row].count)return 0;
+    if(col>0&&s->rows[row].stacked&&!rh_render_stack_open(s,row))return 0;
+    RhHomeSession *h=&s->home;
+    h->hero_focus=0;h->focus.fileira=row;h->focus.coluna=h->focus.colunaLembrada[row]=col;
+    if(!refresh(s))return 0;
+    RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
+    h->scroll_y=rh_dynamic_variant_scroll_y(&s->config.geometry,&v,h->geometry,(size_t)h->snapshot.count,(size_t)row);
+    h->scroll_x[row]=rh_dynamic_horizontal(&s->config.geometry,&h->geometry[row],col,0,0,0);
+    h->velocity_y=h->velocity_x[row]=0;
+    s->restored=1;return 1;
 }
 static float touch_max_y(RhRenderSession *s){
     RhGeometry *g=&s->config.geometry;RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
@@ -100,6 +131,7 @@ static float touch_max_x(RhRenderSession *s,int i){
 void rh_render_touch_clear(RhRenderSession *s){if(s){s->free_y=0;memset(s->free_x,0,sizeof s->free_x);}}
 int rh_render_touch_begin(RhRenderSession *s,int vertical,float x,float y){
     if(!s||!s->home.published||!refresh(s))return RH_SCROLL_NONE;
+    s->user_interacted=1;
     RhHomeSession *h=&s->home;RhGeometry *g=&s->config.geometry;
     if(x<g->content_x||x>=g->width||y<0||y>=g->height)return RH_SCROLL_NONE;
     RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
@@ -165,6 +197,7 @@ void rh_render_touch_resume(RhRenderSession *s){
 }
 void rh_render_touch_select(RhRenderSession *s,int row,int col){
     if(!s||!s->home.published)return;
+    s->user_interacted=1;
     RhHomeSession *h=&s->home;
     if(row==RH_SCROLL_HERO&&h->snapshot.hero_available)h->hero_focus=1;
     else if(row>=0&&row<h->snapshot.count&&col>=0&&col<h->focus.nColunas[row]){
@@ -174,7 +207,7 @@ void rh_render_touch_select(RhRenderSession *s,int row,int col){
 }
 RhHomeAction rh_render_key(RhRenderSession *s,RhHomeKey key,int repeat,int menu_top){
     if(!s || !refresh(s))return RH_HOME_NONE;
-    rh_render_touch_resume(s);
+    s->user_interacted=1;rh_render_touch_resume(s);
     RhHomeAction a=rh_home_key(&s->home,key,repeat,menu_top);
     (void)refresh(s);return a;
 }

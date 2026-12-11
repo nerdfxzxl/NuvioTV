@@ -287,6 +287,21 @@ static void row_sink(void *user,const RhRenderRow *row){
             solid(r,(RhCardRect){x,row->card_y,m->width,m->height},r->radius,.10f,row->alpha);
     }
 }
+static void stack_card(RhRuntime *r,const RhServiceRow *row,RhCardRect q,float alpha,float focus){
+    float k=fminf(q.w/680.f,q.h/320.f),w=178*k,h=q.h-72*k;
+    int n=row->count<6?row->count:6;
+    for(int i=0;i<n;i++){
+        const RhServiceCard *s=&row->cards[i];
+        RhCardRect p={q.x+(20+i*78)*k,q.y+18*k,w,h};
+        artwork(r,first(s->poster,s->backdrop),p,0,focus>.5f?3:1,alpha,focus,r->radius);
+    }
+    char text[100];snprintf(text,sizeof text,"Ranking  ·  Explore the first %d",row->count);
+    label(r,text,TXT_CAPTION,q.x+24*k,q.y+q.h-42*k,q.w-48*k,alpha);
+    if(focus>.01f&&r->session.config.geometry.focus_border){
+        RhGlDraw ring=draw(q,GFX_ANEL,alpha*focus,r->radius);ring.par[0]=NV_ANEL_FOCO/q.h;
+        (void)rh_gl_draw(&r->gl,&ring);
+    }
+}
 static void card_sink(void *user,const RhRenderCard *card){
     RhRuntime *r=user;const RhServiceRow *row=&r->active->rows[card->row];
     RhCardRect q=card->rect;float radius=r->radius,alpha=card->alpha;
@@ -297,6 +312,7 @@ static void card_sink(void *user,const RhRenderCard *card){
     }
     if(q.x+q.w<0||q.x>g->width||q.y+q.h+NV_TEMPO_FAIXA_H<0||q.y>g->height)return;
     if(r->hit_count<512){int i=r->hit_count++;r->hits[i].rect=q;r->hits[i].row=card->row;r->hits[i].col=card->col;}
+    if(card->type==FILEIRA_TOP10&&r->session.rows[card->row].stacked){stack_card(r,row,q,alpha,card->focus);return;}
     if(card->type==FILEIRA_REDONDA)radius=fminf(q.w,q.h)*.5f;
     if(card->focused&&row->kind==RH_ROW_CATALOG&&row->view_all&&card->col>=row->count-5&&!r->more_requested[card->row]){
         r->more_requested[card->row]=1;(void)rh_runtime_request(r,RH_ACTION_MORE,card->row,-1);
@@ -523,6 +539,7 @@ int rh_runtime_request(RhRuntime *r,int kind,int row,int col){
 }
 int rh_runtime_activate(RhRuntime *r,int long_press){
     if(!r||!r->active)return 0;
+    r->session.user_interacted=1;
     if(r->clock_focus){
         if(long_press)return 0;
         RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,RH_HOME_CLOCK};
@@ -534,7 +551,8 @@ int rh_runtime_activate(RhRuntime *r,int long_press){
     int row=h->focus.fileira,col=h->focus.coluna;
     if(row<0||row>=r->active->count)return 0;
     const RhServiceRow *s=&r->active->rows[row];
-    if(col==s->count&&s->view_all)return long_press?0:rh_runtime_request(r,RH_ACTION_SEE_ALL,row,col);
+    if(!long_press&&r->session.rows[row].stacked&&rh_render_stack_open(&r->session,row))return 1;
+    if(col==s->count&&r->active->home_rows[row].view_all)return long_press?0:rh_runtime_request(r,RH_ACTION_SEE_ALL,row,col);
     return rh_runtime_request(r,long_press?(s->kind==RH_ROW_CATALOG||s->kind==RH_ROW_FOLDER?RH_ACTION_STYLE:RH_ACTION_LONG):
         s->kind==RH_ROW_FOLDER?RH_ACTION_FOLDER:
         s->kind==RH_ROW_CONTINUE||s->kind==RH_ROW_UPCOMING?RH_ACTION_CONTINUE:RH_ACTION_OPEN,row,col);
@@ -616,6 +634,7 @@ void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,flo
 void rh_runtime_top(RhRuntime *r){
     if(!r||!r->active)return;
     rh_runtime_cancel_input(r);rh_render_touch_clear(&r->session);
+    r->session.user_interacted=1;
     RhHomeSession *h=&r->session.home;h->focus.fileira=h->focus.coluna=0;
     h->hero_focus=r->active->home.hero_available;
     for(int i=0;i<h->focus.nFileiras;i++)h->focus.colunaLembrada[i]=0;

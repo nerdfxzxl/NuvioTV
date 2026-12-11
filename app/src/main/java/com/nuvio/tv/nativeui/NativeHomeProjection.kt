@@ -23,7 +23,7 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         opaque("title|${item.apiType}|${item.id}|$occurrence"),item.apiType,item.name,
         NativeTarget.Title(item,item.sourceAddonBaseUrl ?: base),art.register(item.poster),
         art.register(item.backdropUrl),art.register(item.logo),
-        listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.toString()).joinToString(" · "),item.description.orEmpty())
+        listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", ")).joinToString(" · "),item.description.orEmpty())
     fun history(item: ContinueWatchingItem): NativeCard<NativeTarget> = when(item) {
         is ContinueWatchingItem.InProgress -> item.progress.let { p ->
             NativeCard(opaque("cw|${p.contentType}|${p.contentId}|${p.videoId}|${p.season}|${p.episode}"),p.contentType,p.name,
