@@ -40,11 +40,11 @@ jobs:
           curl -fLsS --retry 3 https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz | tar xz -C /tmp/reborn-sdl
           curl -fLsS --retry 3 https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.22.0/SDL2_ttf-2.22.0.tar.gz | tar xz -C /tmp/reborn-sdl
           for abi in armeabi-v7a arm64-v8a; do
-            cmake -S native/reborn-home -B "/tmp/reborn-home-$abi" -G Ninja \
+            "$ANDROID_HOME/cmake/3.22.1/bin/cmake" -S native/reborn-home -B "/tmp/reborn-home-$abi" -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/29.0.14206865/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
               -DRH_SDL_INCLUDE=/tmp/reborn-sdl/SDL2-2.30.9/include -DRH_TTF_INCLUDE=/tmp/reborn-sdl/SDL2_ttf-2.22.0
-            cmake --build "/tmp/reborn-home-$abi" --parallel 2
+            "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build "/tmp/reborn-home-$abi" --parallel 2
             test -s "/tmp/reborn-home-$abi/libreborn_home_foundation.a"
             test -s "/tmp/reborn-home-$abi/libreborn_home_graphics.a"
             test -s "/tmp/reborn-home-$abi/libreborn_home_cache.a"
