@@ -50,7 +50,7 @@ static int comecaPalavra(const char *nome, const char *termo) {
 static int sinalRanking(const RhAutoRow *f) {
   static const char *palavras[] = { "top", "em alta", "trending", "popular",
                                     "mais vist", "most watched", "ranking",
-                                    "tend\xc3\xaa" "ncia" };
+                                    ("tend\xc3\xaa" "ncia") };
   size_t i;
   for (i = 0; i < sizeof palavras / sizeof palavras[0]; i++)
     if (comecaPalavra(f->title, palavras[i]) || comecaPalavra(f->catalog_id, palavras[i]))
