@@ -35,7 +35,7 @@ internal class NativeHomeService(private val viewModel: HomeViewModel) {
         val e=epoch;val rev=++revision;val saved=restoration
         val (snapshot,wire)=withContext(Dispatchers.Default) {
             val row=saved?.focusedRowKey
-            val s=projectNativeHome(state,e,rev,styles).restore(row,row?.let { saved.focusedItemKeyByRow[it] },saved?.focusedItemIndex?:0)
+            val s=projectNativeHome(state,e,rev,styles).restore(row,row?.let { saved?.focusedItemKeyByRow?.get(it) },saved?.focusedItemIndex?:0)
             s to s.encode()
         }
         if(epoch!=e||profile!=profileId||viewModel.profileManager.activeProfileId.value!=profileId)return null
@@ -44,8 +44,15 @@ internal class NativeHomeService(private val viewModel: HomeViewModel) {
     fun row(a:NativeAction):NativeRow<NativeTarget,NativeRowTarget>? =
         if(profile==viewModel.profileManager.activeProfileId.value)owner.activeRow(a) else null
     fun accepts(a:NativeAction):Boolean = profile==viewModel.profileManager.activeProfileId.value&&owner.accepts(a)
+    fun preview(a:NativeAction):NativeFocusedTitle? {
+        if(!accepts(a)||a.kind!=NativeActionKind.PREVIEW)return null
+        val card=owner.activeCard(a)?:return null
+        val title=card.target as? NativeTarget.Title?:return null
+        return NativeFocusedTitle(card.id,title.item,a.row==-1)
+    }
     fun rememberFocus(a:NativeAction) {
         if(a.kind!=NativeActionKind.FOCUS)return
+        if(a.row==-1){viewModel.clearFocusState();return}
         val row=row(a)?:return
         val item=row.cards.getOrNull(a.col)?:return
         val prev=viewModel.focusState.value

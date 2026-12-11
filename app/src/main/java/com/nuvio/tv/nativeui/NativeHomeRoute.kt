@@ -32,6 +32,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /** The only Home content route. Loading/error, navigation, dialogs and
  * account state remain owned by the existing application. The catalogue
@@ -73,6 +74,8 @@ internal fun NativeHomeRoute(
         var failure by remember { mutableStateOf<String?>(null) }
         var styleTarget by remember { mutableStateOf<NativeStyleTarget?>(null) }
         var cwTarget by remember { mutableStateOf<ContinueWatchingItem?>(null) }
+        var preview by remember { mutableStateOf<NativeFocusedTitle?>(null) }
+        var resumed by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
         val acks=remember { Channel<Pair<Long,Long>>(Channel.CONFLATED) }
         val hostCommand by rememberUpdatedState(openSidebar)
         val actions by rememberUpdatedState(NativeHomeActions(
@@ -89,6 +92,7 @@ internal fun NativeHomeRoute(
             if(service.accepts(a)){
                 when(a.kind){
                     NativeActionKind.HOST -> if(a.col==2||a.col==3||a.col==6)hostCommand()
+                    NativeActionKind.PREVIEW -> preview=service.preview(a)
                     NativeActionKind.STYLE -> service.row(a)?.let { row ->
                         styleTarget=NativeStyleTarget(row.key,row.title,row.style,row.cards.getOrNull(a.col)?.target)
                     }
@@ -97,7 +101,7 @@ internal fun NativeHomeRoute(
             }
         })
         val surface=remember(service){
-            NativeHomeSurface(context,artwork,
+            NativeHomeSurface(context,artwork,viewModel.trailerPlayerPool,
                 acknowledge={ e,r ->
                     if(service.acknowledge(e,r)){acknowledged=true;acks.trySend(e to r)}
                 },
@@ -122,13 +126,13 @@ internal fun NativeHomeRoute(
         }
         SideEffect { surface.configure(configuration) }
         DisposableEffect(owner,surface){
-            fun sync(){surface.setForeground(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
+            fun sync(){resumed=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED);surface.setForeground(resumed)}
             val observer=LifecycleEventObserver { _,_->sync() }
             owner.lifecycle.addObserver(observer);sync()
             onDispose { owner.lifecycle.removeObserver(observer);service.revoke();surface.close();acks.close() }
         }
         LaunchedEffect(ready,surface){
-            acknowledged=false
+            acknowledged=false;preview=null
             if(!ready){surface.begin(service.revoke());return@LaunchedEffect}
             val epoch=service.begin(profile);surface.begin(epoch)
             try {
@@ -146,6 +150,20 @@ internal fun NativeHomeRoute(
         var observedTop by remember { mutableStateOf(scrollToTop) }
         LaunchedEffect(scrollToTop){if(observedTop!=scrollToTop){observedTop=scrollToTop;surface.top()}}
         val modal=styleTarget!=null||cwTarget!=null
+        val previewEnabled=ready&&resumed&&!sidebar&&!modal&&uiState.focusedPosterBackdropTrailerEnabled
+        val selected=preview
+        var requested by remember(selected?.token){mutableStateOf(false)}
+        LaunchedEffect(selected?.token,previewEnabled,uiState.focusedPosterBackdropExpandDelaySeconds){
+            requested=false
+            if(previewEnabled&&selected!=null){
+                delay(uiState.focusedPosterBackdropExpandDelaySeconds.coerceAtLeast(0)*1000L)
+                viewModel.requestTrailerPreview(selected.item);requested=true
+            }
+        }
+        val videoUrl=if(previewEnabled&&requested&&selected!=null)viewModel.trailerPreviewUrls[selected.item.id] else null
+        val trailer=if(videoUrl!=null&&selected!=null)NativeTrailerRequest(selected.token,videoUrl,
+            viewModel.trailerPreviewAudioUrls[selected.item.id],uiState.focusedPosterBackdropTrailerMuted) else null
+        LaunchedEffect(surface,trailer){surface.setTrailer(trailer)}
         LaunchedEffect(sidebar,modal,ready){
             if(!sidebar&&!modal&&ready){surface.requestFocus()}
         }

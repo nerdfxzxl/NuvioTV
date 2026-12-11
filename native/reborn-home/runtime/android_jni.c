@@ -144,6 +144,14 @@ JNIEXPORT void JNICALL JNI_FN(nativeTouch)(JNIEnv *e,jobject obj,jlong handle,jb
 JNIEXPORT void JNICALL JNI_FN(nativeCancelInput)(JNIEnv *e,jobject obj,jlong handle){
     (void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_cancel_input(h->runtime);
 }
+JNIEXPORT void JNICALL JNI_FN(nativeVideoFrame)(JNIEnv *e,jobject obj,jlong handle,jstring token,jint texture,jfloatArray transform,jfloat aspect,jboolean ready){
+    (void)obj;Host *h=host(handle);if(!h)return;
+    if(!token||!texture||!transform||(*e)->GetArrayLength(e,transform)!=16){rh_runtime_video(h->runtime,NULL,0,NULL,0,0);return;}
+    const char *id=(*e)->GetStringUTFChars(e,token,NULL);if(!id)return;
+    jfloat m[16];(*e)->GetFloatArrayRegion(e,transform,0,16,m);
+    if(!(*e)->ExceptionCheck(e))rh_runtime_video(h->runtime,id,(GLuint)texture,m,aspect,ready);
+    (*e)->ReleaseStringUTFChars(e,token,id);
+}
 JNIEXPORT void JNICALL JNI_FN(nativeTop)(JNIEnv *e,jobject obj,jlong handle){
     (void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_top(h->runtime);
 }

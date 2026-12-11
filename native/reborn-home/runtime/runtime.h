@@ -24,4 +24,5 @@ int rh_runtime_request(RhRuntime *r,int kind,int row,int col);
 void rh_runtime_cancel_input(RhRuntime *r);
 void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,float y,uint32_t now);
 void rh_runtime_top(RhRuntime *r);
+void rh_runtime_video(RhRuntime *r,const char *token,GLuint texture,const float matrix[16],float aspect,int ready);
 #endif

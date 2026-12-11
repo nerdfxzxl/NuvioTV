@@ -12,6 +12,7 @@ typedef struct {
     RhGlProgram modes[GFX_NMODOS];
     GLuint vertex,vbo,texture,glass_scene,glass_noise;
     int glass_w,glass_h;
+    GLuint video_program;int video_failed;
     int mode,blend,width,height;
     float logical_w,logical_h;
     unsigned draws,program_changes,texture_binds;
@@ -38,4 +39,5 @@ int rh_gl_draw(RhGles *g,const RhGlDraw *d);
 /* Capture only the visible panel plus its blur/refraction margin. The original
  * glass shader samples the captured framebuffer, never a poster stand-in. */
 int rh_gl_glass(RhGles *g,float x,float y,float w,float h,float radius,float tint,float alpha,int bar,int frost);
+int rh_gl_video(RhGles *g,GLuint texture,const float matrix[16],float aspect,float x,float y,float w,float h,float radius,float alpha);
 #endif

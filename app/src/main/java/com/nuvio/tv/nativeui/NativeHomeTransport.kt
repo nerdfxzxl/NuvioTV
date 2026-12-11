@@ -45,7 +45,7 @@ internal class NativeArtworkTokens(private val epoch: Long) {
 }
 internal enum class NativeRowKind { CATALOG, CONTINUE, UPCOMING, FOLDER, LOADING }
 internal enum class NativeActionKind(val wire: Int) {
-    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11)
+    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11), PREVIEW(12)
 }
 internal data class NativeAction(val epoch: Long, val revision: Long, val kind: NativeActionKind, val row: Int, val col: Int)
 internal data class NativeCard<T>(
@@ -86,7 +86,7 @@ internal class NativeSnapshot<T,R>(
     }
     fun resolve(a: NativeAction): NativeResolved<T,R>? {
         if (a.epoch != epoch || a.revision != revision) return null
-        if (a.kind == NativeActionKind.HERO)
+        if (a.kind == NativeActionKind.HERO || (a.kind==NativeActionKind.FOCUS && a.row==-1))
             return if (a.row == -1) heroes.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
         val row = rows.getOrNull(a.row) ?: return null
         return when (a.kind) {
@@ -156,6 +156,11 @@ internal class NativeSnapshotOwner<T,R> {
     @Synchronized fun activeRow(a: NativeAction): NativeRow<T,R>? {
         val s=active ?: return null
         return if(s.epoch==a.epoch && s.revision==a.revision) s.rows.getOrNull(a.row) else null
+    }
+    @Synchronized fun activeCard(a:NativeAction):NativeCard<T>? {
+        val s=active?:return null
+        if(s.epoch!=a.epoch||s.revision!=a.revision)return null
+        return if(a.row==-1)s.heroes.getOrNull(a.col) else s.rows.getOrNull(a.row)?.cards?.getOrNull(a.col)
     }
     @Synchronized fun accepts(a: NativeAction): Boolean = active?.let { it.epoch==a.epoch && it.revision==a.revision }==true
     @Synchronized fun artwork(e: Long,r: Long,key: String): String? {

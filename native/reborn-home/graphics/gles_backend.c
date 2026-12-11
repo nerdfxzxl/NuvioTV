@@ -4,6 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#ifdef __ANDROID__
+#include <GLES2/gl2ext.h>
+#endif
 /* The original shader bank, shared quad and separate-alpha blending from
  * Legacy gfx.c. Explicit context lifetime; lazily link each primitive.
  * The Android surface and image cache are not owned by this unit. */
@@ -101,6 +104,7 @@ int rh_gl_init(RhGles *g){
 void rh_gl_destroy(RhGles *g){
     for(int i=0;i<GFX_NMODOS;i++)if(g->modes[i].program)glDeleteProgram(g->modes[i].program);
     if(g->vbo)glDeleteBuffers(1,&g->vbo);
+    if(g->video_program)glDeleteProgram(g->video_program);
     if(g->glass_scene)glDeleteTextures(1,&g->glass_scene);
     if(g->glass_noise)glDeleteTextures(1,&g->glass_noise);
     if(g->vertex)glDeleteShader(g->vertex);
@@ -222,4 +226,51 @@ int rh_gl_glass(RhGles *g,float x,float y,float w,float h,float radius,float tin
         }
     }
     return rh_gl_draw(g,&d);
+}
+
+/* Android MediaCodec -> SurfaceTexture -> external GL texture. Only a
+ * matching focused title is composited by the native renderer. */
+int rh_gl_video(RhGles *g,GLuint texture,const float matrix[16],float aspect,float x,float y,float w,float h,float radius,float alpha){
+#ifdef __ANDROID__
+    if(!g||!texture||!matrix||aspect<=0||w<=0||h<=0||alpha<=.001f||g->video_failed)return 0;
+    if(!g->video_program){
+        const char *vs=
+            "attribute vec2 aPos;uniform vec4 uRect;uniform vec2 uTela;varying vec2 vUv;"
+            "void main(){vUv=aPos;vec2 p=uRect.xy+aPos*uRect.zw;gl_Position=vec4(2.0*p.x/uTela.x-1.0,1.0-2.0*p.y/uTela.y,0.0,1.0);}";
+        const char *fs=
+            "#extension GL_OES_EGL_image_external : require\n"
+            "precision mediump float;varying vec2 vUv;uniform samplerExternalOES uVideo;uniform mat4 uTransform;"
+            "uniform vec2 uSize;uniform float uRadius,uAspect,uAlpha;"
+            "void main(){vec2 p=abs((vUv-0.5)*uSize)-uSize*0.5+vec2(uRadius);"
+            "float d=length(max(p,0.0))+min(max(p.x,p.y),0.0)-uRadius;"
+            "float a=(1.0-smoothstep(-1.0,1.0,d))*uAlpha;if(a<=0.0)discard;"
+            "vec2 uv=vec2(vUv.x,1.0-vUv.y);float k=(uSize.x/uSize.y)/uAspect;"
+            "if(k>1.0)uv.y=(uv.y-0.5)/k+0.5;else uv.x=(uv.x-0.5)*k+0.5;"
+            "vec4 c=texture2D(uVideo,(uTransform*vec4(uv,0.0,1.0)).xy);gl_FragColor=vec4(c.rgb,a);}";
+        GLuint v=compile(GL_VERTEX_SHADER,vs),f=compile(GL_FRAGMENT_SHADER,fs);
+        if(!v||!f){if(v)glDeleteShader(v);if(f)glDeleteShader(f);g->video_failed=1;return 0;}
+        GLuint p=glCreateProgram();glAttachShader(p,v);glAttachShader(p,f);glBindAttribLocation(p,0,"aPos");glLinkProgram(p);
+        GLint ok=0;glGetProgramiv(p,GL_LINK_STATUS,&ok);glDeleteShader(v);glDeleteShader(f);
+        if(!ok){glDeleteProgram(p);g->video_failed=1;return 0;}
+        g->video_program=p;
+    }
+    GLuint p=g->video_program;
+    glUseProgram(p);g->mode=-1;
+    glUniform4f(glGetUniformLocation(p,"uRect"),x,y,w,h);
+    glUniform2f(glGetUniformLocation(p,"uTela"),g->logical_w,g->logical_h);
+    glUniform2f(glGetUniformLocation(p,"uSize"),w,h);
+    glUniform1f(glGetUniformLocation(p,"uRadius"),fmaxf(0,fminf(radius,fminf(w,h)*.5f)));
+    glUniform1f(glGetUniformLocation(p,"uAspect"),aspect);
+    glUniform1f(glGetUniformLocation(p,"uAlpha"),alpha);
+    glUniformMatrix4fv(glGetUniformLocation(p,"uTransform"),1,GL_FALSE,matrix);
+    glUniform1i(glGetUniformLocation(p,"uVideo"),0);
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_EXTERNAL_OES,texture);
+    if(!g->blend){glEnable(GL_BLEND);g->blend=1;}
+    glDrawArrays(GL_TRIANGLE_STRIP,0,4);g->draws++;
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES,0);
+    return 1;
+#else
+    (void)g;(void)texture;(void)matrix;(void)aspect;(void)x;(void)y;(void)w;(void)h;(void)radius;(void)alpha;
+    return 0;
+#endif
 }

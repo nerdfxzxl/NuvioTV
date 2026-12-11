@@ -115,7 +115,7 @@ int rh_catalog_prepare(RhServiceCatalog *c,const RhRenderConfig *cfg){
 }
 int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServiceAction *out){
     if(!c||!out||kind<RH_ACTION_OPEN||kind>RH_ACTION_STYLE)return 0;
-    if(kind==RH_ACTION_HERO){if(row!=-1||col<0||col>=c->hero_count)return 0;}
+    if(kind==RH_ACTION_HERO||(kind==RH_ACTION_FOCUS&&row==-1)){if(row!=-1||col<0||col>=c->hero_count)return 0;}
     else {
         if(row<0||row>=c->count)return 0;
         const RhServiceRow *r=&c->rows[row];

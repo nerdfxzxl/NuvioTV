@@ -2,6 +2,10 @@ package com.nuvio.tv.nativeui
 
 import android.content.Context
 import android.graphics.Rect
+import android.graphics.SurfaceTexture
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import com.nuvio.tv.core.player.TrailerPlayerPool
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -29,6 +33,7 @@ import kotlin.math.abs
 internal class NativeHomeSurface(
     context: Context,
     artwork: NativeHomeArtwork,
+    trailerPool:TrailerPlayerPool,
     private val acknowledge: (Long,Long)->Unit,
     private val onAction: (NativeAction)->Unit,
     private val onPresented: ()->Unit,
@@ -39,6 +44,11 @@ internal class NativeHomeSurface(
     private val thread=HandlerThread("RebornHomeGL").apply { start() }
     private val gl=Handler(thread.looper)
     private val renderer=Renderer(artwork)
+    private var trailerRequest:NativeTrailerRequest?=null
+    private val trailerController=NativeHomeTrailerController(trailerPool,
+        aspect={ target,value -> post { it.videoAspect(target,value) } },
+        ended={ target -> if(trailerControllerSurfaceIs(target))setTrailer(null) })
+    private fun trailerControllerSurfaceIs(target:Surface)=trailerController.owns(target)
     private val art=artwork
     private var foreground=false
     private var gesture=false
@@ -60,8 +70,15 @@ internal class NativeHomeSurface(
     fun setForeground(active:Boolean) {
         if(foreground==active)return
         foreground=active
-        if(!active)cancelInput()
+        if(!active){cancelInput();setTrailer(null)}
         post { it.running=active; if(active)it.start() else it.stopWindow() }
+    }
+    fun setTrailer(request:NativeTrailerRequest?){
+        val next=request.takeIf { foreground&&!closed.get() }
+        if(trailerRequest==next)return
+        trailerController.detach()
+        trailerRequest=next
+        post { it.setVideo(next) }
     }
     private var lastConfig:NativeEngineConfig?=null
     fun configure(config:NativeEngineConfig){
@@ -86,7 +103,7 @@ internal class NativeHomeSurface(
         post { it.window=s;it.width=width;it.height=height;it.applyConfig();it.start() }
     }
     override fun surfaceDestroyed(holder:SurfaceHolder) {
-        cancelInput()
+        cancelInput();setTrailer(null)
         if(closed.get())return
         val latch=CountDownLatch(1)
         gl.post {
@@ -167,10 +184,13 @@ internal class NativeHomeSurface(
     override fun performClick():Boolean { super.performClick();return true }
     override fun close(){
         if(!closed.compareAndSet(false,true))return
-        main.removeCallbacks(hold);holder.removeCallback(this);art.close()
+        main.removeCallbacks(hold);holder.removeCallback(this);trailerRequest=null;trailerController.detach();art.close()
         gl.post { try { renderer.release() } finally { thread.quitSafely() } }
     }
 
+    private class VideoBuffer(val texture:Int,val source:SurfaceTexture,val surface:Surface){
+        val matrix=FloatArray(16);var framePending=false;var ready=false;var aspect=16f/9f
+    }
     private inner class Renderer(private val artwork:NativeHomeArtwork) {
         var engine:NativeHomeEngine?=null
         var config=NativeEngineConfig()
@@ -189,6 +209,64 @@ internal class NativeHomeSurface(
         private var presented=false
         private var recoveries=0
         private var failed=false
+        private var videoRequest:NativeTrailerRequest?=null
+        private var video:VideoBuffer?=null
+        fun videoAspect(target:Surface,value:Float){video?.takeIf { it.surface===target }?.aspect=value.coerceIn(.2f,5f)}
+        fun setVideo(request:NativeTrailerRequest?){
+            if(videoRequest==request&&video!=null)return
+            releaseVideo(EGL14.eglGetCurrentContext()==context&&context!=EGL14.EGL_NO_CONTEXT)
+            videoRequest=request
+            createVideo()
+        }
+        private fun createVideo(){
+            val request=videoRequest?:return
+            if(video!=null||context==EGL14.EGL_NO_CONTEXT||EGL14.eglGetCurrentContext()!=context)return
+            val names=IntArray(1);var source:SurfaceTexture?=null
+            try{
+                GLES20.glGenTextures(1,names,0)
+                check(names[0]!=0)
+                val target=GLES11Ext.GL_TEXTURE_EXTERNAL_OES
+                GLES20.glBindTexture(target,names[0])
+                GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(target,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glBindTexture(target,0)
+                check(GLES20.glGetError()==GLES20.GL_NO_ERROR)
+                val st=SurfaceTexture(names[0]);source=st
+                val b=VideoBuffer(names[0],st,Surface(st));video=b
+                st.setOnFrameAvailableListener({ b.framePending=true },gl)
+                main.post {
+                    if(!closed.get()&&foreground&&trailerRequest==request){
+                        trailerController.attach(request,b.surface)
+                    }
+                }
+            }catch(t:Throwable){
+                source?.release()
+                if(names[0]!=0)GLES20.glDeleteTextures(1,names,0)
+                video=null;videoRequest=null
+                android.util.Log.w("RebornHome","Trailer texture unavailable; keeping artwork",t)
+            }
+        }
+        private fun releaseVideo(valid:Boolean){
+            engine?.videoFrame(null,0,null,0f,false)
+            val b=video?:return;video=null
+            b.source.setOnFrameAvailableListener(null)
+            b.source.release()
+            if(valid)GLES20.glDeleteTextures(1,intArrayOf(b.texture),0)
+            main.post { trailerController.detach(b.surface);b.surface.release() }
+        }
+        private fun updateVideo(){
+            val b=video?:return;val request=videoRequest?:return
+            try{
+                if(b.framePending){b.framePending=false;b.source.updateTexImage();b.source.getTransformMatrix(b.matrix);b.ready=true}
+                engine?.videoFrame(request.token,b.texture,b.matrix,b.aspect,b.ready)
+            }catch(t:Throwable){
+                android.util.Log.w("RebornHome","Trailer frame unavailable; keeping artwork",t)
+                releaseVideo(true);videoRequest=null
+                main.post { if(trailerRequest==request)setTrailer(null) }
+            }
+        }
         private val tick=Runnable { if(!closed.get())try{frame()}catch(t:Throwable){fail(t)} }
         fun applyConfig(){
             val portrait=width>0&&height>width
@@ -219,6 +297,7 @@ internal class NativeHomeSurface(
                 pending?.let { check(engine!!.submit(it));pending=null }
             }
             check(engine!!.attach(NativeHomeFonts.load(this@NativeHomeSurface.context),64L*1024*1024,24L*1024*1024))
+            createVideo()
         }
         fun start(){
             if(!running||failed||closed.get()||width<=0||height<=0)return
@@ -236,6 +315,7 @@ internal class NativeHomeSurface(
             if(!running||screen==EGL14.EGL_NO_SURFACE||window?.isValid!=true||failed)return
             val now=SystemClock.uptimeMillis()
             val dt=if(last==0L)1f/60 else ((now-last)/1000f).coerceIn(0f,.05f);last=now
+            updateVideo()
             val ack=engine!!.frame(width,height,now,dt)
             val emitted=actions.toList();actions.clear()
             if(ack!=null||emitted.isNotEmpty())main.post {
@@ -265,6 +345,7 @@ internal class NativeHomeSurface(
         }
         private fun destroyEgl(valid:Boolean){
             stopWindow()
+            releaseVideo(valid&&EGL14.eglGetCurrentContext()==context)
             if(display!=EGL14.EGL_NO_DISPLAY){
                 if(!valid)EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
                 engine?.detach()

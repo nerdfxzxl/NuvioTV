@@ -40,6 +40,7 @@ internal class NativeHomeEngine(
     fun touch(mode: Boolean, event: Int, finger: Long, x: Float, y: Float, now: Long) = nativeTouch(live(), mode, event, finger, x, y, now)
     fun cancelInput() = nativeCancelInput(live())
     fun top() = nativeTop(live())
+    fun videoFrame(token:String?,texture:Int,matrix:FloatArray?,aspect:Float,ready:Boolean)=nativeVideoFrame(live(),token,texture,matrix,aspect,ready)
     fun request(kind: NativeActionKind, row: Int, col: Int) =
         nativeRequest(live(), kind.wire, row, col)
     override fun close() {
@@ -70,6 +71,7 @@ internal class NativeHomeEngine(
     private external fun nativeTouch(handle: Long, mode: Boolean, event: Int, finger: Long, x: Float, y: Float, now: Long)
     private external fun nativeCancelInput(handle: Long)
     private external fun nativeTop(handle: Long)
+    private external fun nativeVideoFrame(handle:Long,token:String?,texture:Int,matrix:FloatArray?,aspect:Float,ready:Boolean)
 }
 
 internal data class NativeEngineConfig(

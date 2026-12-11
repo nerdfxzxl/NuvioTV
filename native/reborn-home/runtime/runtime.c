@@ -28,7 +28,8 @@ struct RhRuntime {
     RhGesture gesture;
     uint32_t now,ok_since;
     int ok_down,ok_long,gesture_enabled,clock_focus;
-    int hit_count,focus_row,focus_col;
+    int hit_count,focus_row,focus_col,preview_row,preview_col;
+    GLuint video_texture;float video_matrix[16],video_aspect;char video_token[65];int video_ready;
     int pointer_down,pointer_moved,pointer_long,pointer_target,pointer_scroll,pointer_axis;
     int pointer_row,pointer_col,pointer_stopped,pointer_inertia;
     float pointer_x,pointer_y,pointer_last_x,pointer_last_y,pointer_velocity,pointer_hero_dx;
@@ -51,7 +52,7 @@ static RhPixels decode(void *user,const char *key,int limit){
 RhRuntime *rh_runtime_create(const RhRenderConfig *cfg,RhRuntimeCallbacks cb){
     if(!cfg)return NULL;
     RhRuntime *r=calloc(1,sizeof *r);if(!r)return NULL;
-    r->cb=cb;r->radius=12;r->focus_row=r->focus_col=-1;r->hero_pending=r->hero_previous=-1;
+    r->cb=cb;r->radius=12;r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->hero_pending=r->hero_previous=-1;
     if(!rh_mailbox_init(&r->mailbox)){free(r);return NULL;}
     if(pthread_mutex_init(&r->identity_lock,NULL)){rh_mailbox_destroy(&r->mailbox);free(r);return NULL;}
     rh_render_reset(&r->session,cfg);return r;
@@ -71,7 +72,7 @@ void rh_runtime_detach(RhRuntime *r,int valid){
     rh_text_destroy_context(r->text,valid);r->text=NULL;
     if(valid)rh_gl_destroy(&r->gl);else memset(&r->gl,0,sizeof r->gl);
     if(r->ttf){TTF_Quit();r->ttf=0;}
-    r->attached=0;
+    r->attached=0;r->video_texture=0;r->video_ready=0;r->video_token[0]=0;
 }
 void rh_runtime_destroy(RhRuntime *r,int valid){
     if(!r)return;
@@ -84,7 +85,8 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     identity(r,epoch,0);r->hero=0;r->hero_since=0;r->hero_pending=r->hero_previous=-1;r->hit_count=0;
     rh_runtime_cancel_input(r);
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
-    r->focus_row=r->focus_col=-1;r->ok_down=r->ok_long=r->clock_focus=0;
+    r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;
+    r->video_token[0]=0;r->video_texture=0;r->video_ready=0;
     memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
     memset(&r->gesture,0,sizeof r->gesture);
     memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
@@ -111,6 +113,19 @@ static void artwork(RhRuntime *r,const char *key,RhCardRect q,int hero,int prior
     RhGlDraw d=draw(q,hero?GFX_HERO_CHEIO:GFX_CARD,alpha,radius);
     d.texture=t.tex;d.texture_aspect=t.w/(float)t.h;d.focus=focus;d.cover=1;
     (void)rh_gl_draw(&r->gl,&d);
+}
+void rh_runtime_video(RhRuntime *r,const char *token,GLuint texture,const float matrix[16],float aspect,int ready){
+    if(!r)return;
+    r->video_ready=0;r->video_texture=0;r->video_token[0]=0;
+    if(!token||strlen(token)!=64||!texture||!matrix||!isfinite(aspect)||aspect<=0)return;
+    for(int i=0;i<16;i++)if(!isfinite(matrix[i]))return;
+    memcpy(r->video_token,token,65);memcpy(r->video_matrix,matrix,sizeof r->video_matrix);
+    r->video_texture=texture;r->video_aspect=aspect;r->video_ready=!!ready;
+}
+static int video_matches(RhRuntime *r,const RhServiceCard *c){return r->video_texture&&c&&!strcmp(r->video_token,c->id);}
+static void video_draw(RhRuntime *r,const RhServiceCard *c,RhCardRect q,float radius,float alpha){
+    if(r->video_ready&&video_matches(r,c))
+        (void)rh_gl_video(&r->gl,r->video_texture,r->video_matrix,r->video_aspect,q.x,q.y,q.w,q.h,radius,alpha);
 }
 static void label(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,float width,float alpha){
     if(!s||!*s||width<=0)return;
@@ -343,6 +358,7 @@ static void card_sink(void *user,const RhRenderCard *card){
         const char *key=(wide||expandable)?first(s->backdrop,s->poster):first(s->poster,s->backdrop);
         if(card->focused&&expandable)(void)rh_art_request(r->art,s->logo,0,3);
         artwork(r,key,q,0,card->focused?3:1,alpha,card->focus,radius);
+        if(card->focused&&expandable&&card->open>.95f&&!r->clock_focus)video_draw(r,s,q,radius,alpha);
         if(card->type==FILEIRA_TOP10){
             char rank[16];snprintf(rank,sizeof rank,"%d",card->col+1);
             label(r,rank,TXT_RANK_GRANDE,q.x-36,q.y+q.h*.28f,q.w,alpha);
@@ -389,7 +405,7 @@ static void hero(RhRuntime *r,uint32_t now){
     RhHomeSession *h=&r->session.home;const RhGeometry *g=&r->session.config.geometry;
     if(r->hero>=r->active->hero_count)r->hero=0;
     if(!r->hero_since)r->hero_since=now;
-    if(h->hero_focus&&r->hero_pending<0&&now-r->hero_since>=NV_HERO_INTERVALO_MS)select_hero(r,1,now);
+    if(h->hero_focus&&r->hero_pending<0&&!video_matches(r,&r->active->heroes[r->hero])&&now-r->hero_since>=NV_HERO_INTERVALO_MS)select_hero(r,1,now);
     if(r->hero_pending>=0){
         const RhServiceCard *p=&r->active->heroes[r->hero_pending];
         const char *key=first(p->backdrop,p->poster);
@@ -413,6 +429,7 @@ static void hero(RhRuntime *r,uint32_t now){
         else r->hero_previous=-1;
     }
     artwork(r,first(c->backdrop,c->poster),bg,1,4,fade,1,0);
+    if(h->hero_focus&&!r->clock_focus)video_draw(r,c,bg,0,fade);
     RhArtTexture logo=rh_art_request(r->art,c->logo,0,4);
     if(logo.tex){
         float lh=NV_DIN_LOGO_H,lw=lh*logo.w/logo.h;
@@ -471,10 +488,27 @@ static void pointer_tick(RhRuntime *r,uint32_t now){
     }
 }
 static void send_focus(RhRuntime *r){
-    if(!r->active||r->session.home.hero_focus)return;
-    int row=r->session.home.focus.fileira,col=r->session.home.focus.coluna;
-    if(row==r->focus_row&&col==r->focus_col)return;
-    r->focus_row=row;r->focus_col=col;(void)rh_runtime_request(r,RH_ACTION_FOCUS,row,col);
+    if(!r->active)return;
+    int row=r->session.home.hero_focus?-1:r->session.home.focus.fileira;
+    int col=row<0?r->hero:r->session.home.focus.coluna;
+    if(row!=r->focus_row||col!=r->focus_col){
+        r->focus_row=row;r->focus_col=col;(void)rh_runtime_request(r,RH_ACTION_FOCUS,row,col);
+    }
+    /* Preview ownership is separate from the expansion animation. Only
+     * an eligible current title may acquire the shared trailer decoder. */
+    int pr=-2,pc=-1;
+    if(!r->clock_focus&&!r->pointer_down&&!r->pointer_inertia){
+        if(row<0&&r->active->hero_count>0){pr=-1;pc=col;}
+        else if(row>=0&&row<r->active->count&&col>=0&&col<r->active->rows[row].count&&r->active->rows[row].kind==RH_ROW_CATALOG){
+            const RhGeometry *g=&r->session.config.geometry;
+            if(rh_expansion_allowed(r->session.home.geometry[row].type,g->landscape_posters,r->session.config.mobile&&g->height>g->width,r->session.config.expand)){pr=row;pc=col;}
+        }
+    }
+    if(pr!=r->preview_row||pc!=r->preview_col){
+        r->preview_row=pr;r->preview_col=pc;
+        RhServiceAction a={r->active->epoch,r->active->revision,RH_ACTION_PREVIEW,pr,pc};
+        if(r->cb.action)r->cb.action(r->cb.user,&a);
+    }
 }
 int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFrame *out){
     if(!r||!r->attached||w<=0||h<=0||!out)return 0;
@@ -499,7 +533,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
         for(int i=0;i<r->active->hero_count;i++)if(!strcmp(hero_id,r->active->heroes[i].id)&&!strcmp(hero_type,r->active->heroes[i].type)){r->hero=i;break;}
         memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_year,0,sizeof r->timeline_year);
         identity(r,r->active->epoch,r->active->revision);out->epoch=r->active->epoch;out->revision=r->active->revision;
-        r->focus_row=r->focus_col=-1;memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
+        r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
     }
     const RhGeometry *g=&r->session.config.geometry;
     rh_gl_begin(&r->gl,w,h,g->width,g->height);
