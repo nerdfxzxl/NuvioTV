@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import zipfile
 import hashlib
+import re
+import ssl
 
 # Physically tested build #5, Actions job 149242556354.
 bridge = {
@@ -48,13 +50,19 @@ for apk in pathlib.Path("app/build/outputs/apk/full/release").glob("*.apk"):
         raise SystemExit("Unexpected package identity")
     if "application-label:'Nuvio Reborn'" not in badging:
         raise SystemExit("Missing Reborn label")
-    verify = subprocess.check_output([str(build_tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
-    digest = next((l.split(": ", 1)[1] for l in verify.splitlines() if "certificate SHA-256 digest:" in l), None)
-    if not digest:
-        raise SystemExit("Missing signer certificate digest")
-    if digest.lower().replace(":", "") != expected_signer:
-        raise SystemExit("APK does not match permanent signing alias")
-    certs.add(digest)
+    # New apksigner versions may prefix digests with SDK ranges and colons.
+    # Require a successful signature verification and the actual certificate.
+    verify = subprocess.check_output([
+        str(build_tools / "apksigner"), "verify", "--print-certs-pem", str(apk)
+    ], text=True)
+    pem = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", verify, re.S)
+    signers = {hashlib.sha256(ssl.PEM_cert_to_DER_cert(c)).hexdigest() for c in pem}
+    if not signers:
+        raise SystemExit("Missing verified signer certificate")
+    if signers != {expected_signer}:
+        raise SystemExit("APK signing certificate mismatch: " + variant)
+    certs.update(signers)
+    print(variant, "verified permanent signer", expected_signer, "APK SHA256", hashlib.sha256(apk.read_bytes()).hexdigest())
     if variant in seen:
         raise SystemExit("Duplicate APK variant")
     seen.add(variant)
