@@ -62,6 +62,7 @@ int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConf
 }
 int rh_render_configure(RhRenderSession *s,const RhRenderConfig *cfg){
     if(!s || !cfg)return 0;
+    if(!memcmp(&s->config,cfg,sizeof *cfg))return 1;
     RhRenderConfig old=s->config;s->config=*cfg;
     RhRowGeometry g[RH_HOME_MAX_ROWS];
     if(!measure(s,&s->home.snapshot,s->rows,0,g) || !measure(s,&s->home.snapshot,s->rows,1,g)){
@@ -111,12 +112,14 @@ int rh_render_touch_begin(RhRenderSession *s,int vertical,float x,float y){
         float height=NV_LEGACY_ROW_HEAD_H+h->geometry[i].total_height;
         if(y>=top&&y<top+height){
             if(!h->focus.nColunas[i])return RH_SCROLL_NONE;
-            s->free_y=1;s->free_x[i]=1;h->velocity_y=h->velocity_x[i]=0;return i;
+            if(!s->free_y)s->free_y=2;
+            s->free_x[i]=1;h->velocity_y=h->velocity_x[i]=0;return i;
         }
         top+=height+gap;
     }
     if(h->snapshot.hero_available&&h->hero_focus&&y<g->height+rh_dynamic_hero_y(g,h->scroll_y)){
-        s->free_y=1;h->velocity_y=0;return RH_SCROLL_HERO;
+        if(!s->free_y)s->free_y=2;
+        h->velocity_y=0;return RH_SCROLL_HERO;
     }
     return RH_SCROLL_NONE;
 }
@@ -134,7 +137,7 @@ int rh_render_touch_delta(RhRenderSession *s,int target,float delta){
 void rh_render_touch_resume(RhRenderSession *s){
     if(!s||!s->home.published||!refresh(s))return;
     RhHomeSession *h=&s->home;RhGeometry *g=&s->config.geometry;
-    if(s->free_y&&h->snapshot.count){
+    if(s->free_y==1&&h->snapshot.count){
         if(h->snapshot.hero_available&&h->scroll_y<=touch_min_y(s)+1)h->hero_focus=1;
         else{
             RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
@@ -208,8 +211,16 @@ static float update_expansion(RhRenderSession *s,uint32_t now,float dt){
         s->expansion=(RhExpansion){now,er,ec};
     }
     int instant=s->config.instant||s->config.reduced;
+    RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
+    float y=rh_dynamic_variant_top(g,&v)-s->home.scroll_y,gap=rh_dynamic_variant_gap(g,&v);
     for(int i=0;i<s->home.snapshot.count;i++){
         RhRenderRowState *st=&s->state[i];
+        float height=NV_LEGACY_ROW_HEAD_H+s->home.geometry[i].total_height,top=y;
+        y+=height+gap;
+        if(i!=r && (top>g->height+400 || top+height < -400)){
+            memset(st->cards,0,sizeof st->cards);memset(st->tag,0,sizeof st->tag);st->focus=0;
+            continue;
+        }
         int first=window_first(s,i),end=window_end(s,i,first);
         for(int j=first;j<end;j++){
             RhCardAnim *a=slot(st,j);

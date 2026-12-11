@@ -97,7 +97,10 @@ void rh_art_destroy(RhArtCache *c){rh_art_destroy_context(c,1);}
 void rh_art_begin(RhArtCache *c,uint64_t now){
     pthread_mutex_lock(&c->lock);c->now=now;c->frame++;
     /* Cold queued work is abandoned before spending network/decode time. */
-    for(int i=0;i<CAP;i++)if(c->e[i].state==QUEUED&&!hot(c,&c->e[i]))drop_entry(c,&c->e[i]);
+    for(int i=0;i<CAP;i++)if(c->e[i].state!=EMPTY&&!hot(c,&c->e[i])){
+        if(c->e[i].state==QUEUED)drop_entry(c,&c->e[i]);
+        else c->e[i].priority=0;
+    }
     pthread_mutex_unlock(&c->lock);
 }
 RhArtTexture rh_art_request(RhArtCache *c,const char *key,int hero,int priority){

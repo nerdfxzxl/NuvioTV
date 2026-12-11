@@ -63,7 +63,9 @@ int main(void){
     before=s.home.scroll_x[0];assert(rh_render_touch_delta(&s,0,-400));
     moved=s.home.scroll_x[0];assert(moved>before);
     rh_render_frame(&s,544,.016f,NULL,NULL);assert(s.home.scroll_x[0]==moved);
-    rh_render_touch_resume(&s);assert(!s.free_y&&!s.free_x[0]&&s.home.focus.coluna>0);
+    rh_render_touch_resume(&s);
+    assert(!s.free_y&&!s.free_x[0]&&s.home.focus.fileira==0&&s.home.focus.coluna>0);
+    assert(s.home.focus.coluna==s.home.focus.colunaLembrada[0]);
     puts("PASS unified render session, bounded long-row work, expansion, Stage and hero navigation");
     return 0;
 }

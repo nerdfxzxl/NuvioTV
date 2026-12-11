@@ -187,6 +187,7 @@ static void timeline(RhRuntime *r,const RhRenderRow *row){
     if(fminf(g->width,head)>l)solid(r,(RhCardRect){l,y-2,fminf(g->width,head)-l,4},2,1,(row->focused?.95f:.55f)*a);
     int start=(int)fmaxf(0,floorf((-60-x0)/m->step));
     int endcol=(int)fminf(s->count-1,ceilf((g->width+60-x0)/m->step));
+    if(start>=s->count||endcol<start)return;
     int previous=start>0?meta_year(s->cards[start-1].meta):0;
     for(int j=start;j<=endcol;j++){
         float x=x0+j*m->step;int yr=meta_year(s->cards[j].meta),active=row->focused&&j==c;
