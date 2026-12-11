@@ -434,7 +434,7 @@ fun CatalogRowSection(
                     }
                 }
 
-                val displacement = if (pushFocusNeighbors && !globalLandscape &&
+                val displacement = if (pushFocusNeighbors && !LocalLandscapePosterMode.current &&
                     focusedPosterBackdropExpandEnabled && !focusedPosterBackdropTrailerEnabled) {
                     val side by remember(index) {
                         derivedStateOf {
