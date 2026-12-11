@@ -1,0 +1,41 @@
+#include "render_session.h"
+#include <assert.h>
+#include <stdio.h>
+#include <math.h>
+static RhRenderSession s;
+static RhItemIdentity items[2000];
+typedef struct {int count,focus,stage;float open;} Trace;
+static void card(void *user,const RhRenderCard *c){
+    Trace *t=user;t->count++;
+    assert(isfinite(c->rect.x)&&isfinite(c->rect.y)&&c->rect.w>0&&c->rect.h>0);
+    if(c->focused){t->focus++;t->open=c->open;if(c->type==FILEIRA_PALCO)t->stage++;}
+}
+int main(void){
+    RhRenderConfig cfg={{1920,1080,198,1816,1,1,1,1,0,0,0,1},0,1,1,1};
+    RhRowGeometry p,st;
+    assert(rh_dynamic_measure(&cfg.geometry,FILEIRA_POSTER,FIL_TIPO_CARTAZ,1,0,&p));
+    assert(rh_dynamic_measure(&cfg.geometry,FILEIRA_PALCO,FIL_TIPO_PALCO,1,0,&st));
+    for(int i=0;i<2000;i++)items[i]=(RhItemIdentity){"id","movie"};
+    RhHomeRow rows[]={{"posters",items,2000,0,p},{"stage",items,10,0,st}};
+    RhHomeSnapshot snap={rows,2,1,1};
+    RhRowConfig specs[]={{FIL_TIPO_CARTAZ,0,1,{0}},{FIL_TIPO_PALCO,0,1,{0}}};
+    rh_render_reset(&s,&cfg);
+    assert(rh_render_publish(&s,&snap,specs));
+    RhRenderSink sink={NULL,card};Trace trace={0};
+    rh_render_frame(&s,100,.016f,&sink,&trace);assert(s.home.hero_focus&&trace.focus==0);
+    assert(rh_render_key(&s,RH_NAV_DOWN,0,0)==RH_HOME_MOVED);
+    trace=(Trace){0};rh_render_frame(&s,116,.016f,&sink,&trace);
+    assert(trace.count<=RH_CARD_WINDOW*2 && trace.focus==1 && trace.open==1);
+    assert(rh_render_key(&s,RH_NAV_DOWN,0,0)==RH_HOME_MOVED);
+    trace=(Trace){0};rh_render_frame(&s,132,.016f,&sink,&trace);
+    assert(s.stage_split && trace.stage==1 && trace.focus==1);
+    assert(rh_render_key(&s,RH_NAV_RIGHT,0,0)==RH_HOME_MOVED);
+    rh_render_frame(&s,148,.016f,NULL,NULL);
+    assert(s.state[1].stage.position==(float)s.home.focus.coluna);
+    assert(rh_render_key(&s,RH_NAV_BACK,0,0)==RH_HOME_MOVED);
+    assert(rh_render_key(&s,RH_NAV_BACK,0,0)==RH_HOME_MOVED);
+    rh_render_frame(&s,164,.016f,NULL,NULL);assert(s.home.hero_focus&&!s.stage_split);
+    assert(!rh_render_publish(&s,&snap,specs));
+    puts("PASS unified render session, bounded long-row work, expansion, Stage and hero navigation");
+    return 0;
+}
