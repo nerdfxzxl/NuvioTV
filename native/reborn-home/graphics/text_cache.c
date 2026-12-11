@@ -50,7 +50,8 @@ void rh_text_destroy(RhTextCache *c){
     if(!c)return;
     for(int i=0;i<LINES;i++)drop(c,&c->lines[i]);
     for(int i=0;i<FACES;i++)if(c->faces[i].font)TTF_CloseFont(c->faces[i].font);
-    for(int i=0;i<6;i++)free(c->paths[i]);free(c);
+    for(int i=0;i<6;i++)free(c->paths[i]);
+    free(c);
 }
 void rh_text_begin(RhTextCache *c){c->frame++;c->frame_count=0;c->frame_ms=0;}
 RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale,unsigned rgb){

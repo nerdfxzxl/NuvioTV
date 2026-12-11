@@ -3,6 +3,7 @@
 #include "gles_backend.h"
 #include "text_styles.h"
 #include <stdint.h>
+#include <stddef.h>
 typedef struct RhTextCache RhTextCache;
 typedef struct {GLuint tex;float w,h;int pw,ph;} RhTextLine;
 /* Caller selects real Legacy family files: regular, medium, bold,
