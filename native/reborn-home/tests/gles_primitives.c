@@ -37,6 +37,8 @@ int main(void){
     d=(RhGlDraw){0};d.mode=GFX_CARD;d.texture=tex;d.x=16;d.y=16;d.w=d.h=96;d.radius=10;d.texture_aspect=1;
     d.color[0]=d.color[1]=d.color[2]=d.color[3]=1;
     rh_gl_clip(&gl,0,0,64,128);assert(rh_gl_draw(&gl,&d));rh_gl_unclip();
+    pixel(32,64,p);assert(p[1]>=200&&p[1]<=208&&p[0]<10);
+    d.focus=1;rh_gl_clip(&gl,0,0,64,128);assert(rh_gl_draw(&gl,&d));rh_gl_unclip();
     pixel(32,64,p);assert(p[1]>240&&p[0]<10);
     pixel(96,64,p);assert(p[1]<160);
     for(int m=0;m<GFX_NMODOS;m++)if(rh_gl_supported((GfxModo)m)){d.mode=(GfxModo)m;assert(rh_gl_draw(&gl,&d));}

@@ -80,6 +80,7 @@ void rh_gl_clip(RhGles *g,float x,float y,float w,float h){
     glEnable(GL_SCISSOR_TEST);glScissor(l,b,r>l?r-l:0,t>b?t-b:0);
 }
 void rh_gl_unclip(void){glDisable(GL_SCISSOR_TEST);}
+void rh_gl_forget_texture(RhGles *g){if(g)g->texture=~(GLuint)0;}
 int rh_gl_draw(RhGles *g,const RhGlDraw *d){
     if(!g||!d||!g->vbo||!rh_gl_supported(d->mode)||!(d->w>0&&d->h>0&&g->logical_w>0&&g->logical_h>0))return 0;
     if(!prepare(g,d->mode))return 0;

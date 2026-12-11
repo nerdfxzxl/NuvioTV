@@ -1,0 +1,165 @@
+#include "art_cache.h"
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#define CAP 512
+#define QUEUE 128
+#define HOT_FRAMES 8
+#define HOT_MS 200
+#define CARD_LIMIT 640
+#define HERO_LIMIT 1920
+enum {EMPTY,QUEUED,DECODING,DECODED,UPLOADING,READY,FAILED};
+typedef struct {
+    char *key;int state,priority,limit,loaded_limit,failures,y;
+    uint64_t used,frame,seen,retry;
+    RhPixels px;RhArtTexture tex;GLuint upload;
+    size_t bytes,reserved;
+} Entry;
+struct RhArtCache {
+    RhGles *gl;RhArtDecode decode;void *user;
+    pthread_mutex_t lock;pthread_cond_t cv;pthread_t worker;int stop,started;
+    uint64_t now,frame,serial;size_t gpu,cpu,gpu_budget,cpu_budget;
+    Entry e[CAP];
+};
+static size_t pix_bytes(int w,int h){
+    return w>0&&h>0&&w<=4096&&h<=4096?(size_t)w*(size_t)h*4:0;
+}
+static void drop_px(RhArtCache *c,Entry *e){
+    free(e->px.pixels);e->px=(RhPixels){0};c->cpu-=e->reserved;e->reserved=0;
+}
+static void drop_entry(RhArtCache *c,Entry *e){
+    if(e->tex.tex)glDeleteTextures(1,&e->tex.tex);
+    if(e->upload)glDeleteTextures(1,&e->upload);
+    rh_gl_forget_texture(c->gl);c->gpu-=e->bytes;
+    drop_px(c,e);free(e->key);memset(e,0,sizeof *e);
+}
+static int hot(RhArtCache *c,Entry *e){
+    return c->frame-e->frame<=HOT_FRAMES||c->now-e->seen<=HOT_MS;
+}
+static int evict(RhArtCache *c,int exclude){
+    int best=-1;
+    for(int i=0;i<CAP;i++){
+        Entry *e=&c->e[i];
+        if(i==exclude||hot(c,e)||(e->state!=READY&&e->state!=FAILED))continue;
+        if(best<0||e->used<c->e[best].used)best=i;
+    }
+    if(best>=0)drop_entry(c,&c->e[best]);
+    return best;
+}
+static void fail(RhArtCache *c,Entry *e){
+    drop_px(c,e);e->state=FAILED;e->failures++;
+    e->retry=e->failures==1?c->now+2000:e->failures==2?c->now+10000:UINT64_MAX;
+}
+static void *worker(void *arg){
+    RhArtCache *c=arg;pthread_mutex_lock(&c->lock);
+    while(!c->stop){
+        int best=-1;
+        for(int i=0;i<CAP;i++){
+            Entry *e=&c->e[i];
+            if(e->state!=QUEUED)continue;
+            if(best<0||e->priority>c->e[best].priority||
+                (e->priority==c->e[best].priority&&e->used>c->e[best].used))best=i;
+        }
+        if(best<0){pthread_cond_wait(&c->cv,&c->lock);continue;}
+        Entry *e=&c->e[best];int limit=e->limit;const char *key=e->key;
+        e->state=DECODING;pthread_mutex_unlock(&c->lock);
+        RhPixels px=c->decode(c->user,key,limit);
+        pthread_mutex_lock(&c->lock);
+        size_t bytes=pix_bytes(px.w,px.h);
+        if(!px.pixels||!bytes||px.w>limit||bytes>c->cpu_budget-c->cpu){
+            free(px.pixels);fail(c,e);continue;
+        }
+        e->px=px;e->reserved=bytes;c->cpu+=bytes;e->loaded_limit=limit;e->state=DECODED;e->y=0;
+    }
+    pthread_mutex_unlock(&c->lock);return NULL;
+}
+RhArtCache *rh_art_create(RhGles *gl,size_t gpu,size_t cpu,RhArtDecode decode,void *user){
+    if(!gl||!gpu||!cpu||!decode)return NULL;
+    RhArtCache *c=calloc(1,sizeof *c);if(!c)return NULL;
+    c->gl=gl;c->gpu_budget=gpu;c->cpu_budget=cpu;c->decode=decode;c->user=user;
+    if(pthread_mutex_init(&c->lock,NULL)){free(c);return NULL;}
+    if(pthread_cond_init(&c->cv,NULL)){pthread_mutex_destroy(&c->lock);free(c);return NULL;}
+    if(pthread_create(&c->worker,NULL,worker,c)){pthread_cond_destroy(&c->cv);pthread_mutex_destroy(&c->lock);free(c);return NULL;}
+    c->started=1;return c;
+}
+void rh_art_destroy(RhArtCache *c){
+    if(!c)return;
+    pthread_mutex_lock(&c->lock);c->stop=1;pthread_cond_signal(&c->cv);pthread_mutex_unlock(&c->lock);
+    if(c->started)pthread_join(c->worker,NULL);
+    for(int i=0;i<CAP;i++)drop_entry(c,&c->e[i]);
+    pthread_cond_destroy(&c->cv);pthread_mutex_destroy(&c->lock);free(c);
+}
+void rh_art_begin(RhArtCache *c,uint64_t now){
+    pthread_mutex_lock(&c->lock);c->now=now;c->frame++;
+    /* Cold queued work is abandoned before spending network/decode time. */
+    for(int i=0;i<CAP;i++)if(c->e[i].state==QUEUED&&!hot(c,&c->e[i]))drop_entry(c,&c->e[i]);
+    pthread_mutex_unlock(&c->lock);
+}
+RhArtTexture rh_art_request(RhArtCache *c,const char *key,int hero,int priority){
+    RhArtTexture out={0};if(!c||!key||!*key||strlen(key)>8192)return out;
+    pthread_mutex_lock(&c->lock);
+    int slot=-1,free_slot=-1,pending=0;
+    for(int i=0;i<CAP;i++){
+        Entry *e=&c->e[i];
+        if(e->state==EMPTY){if(free_slot<0)free_slot=i;continue;}
+        if(e->state==QUEUED||e->state==DECODING||e->state==DECODED||e->state==UPLOADING)pending++;
+        if(!strcmp(e->key,key))slot=i;
+    }
+    int limit=hero?HERO_LIMIT:CARD_LIMIT;
+    if(slot<0){
+        if(pending>=QUEUE)goto done;
+        slot=free_slot>=0?free_slot:evict(c,-1);if(slot<0)goto done;
+        Entry *e=&c->e[slot];size_t len=strlen(key)+1;e->key=malloc(len);if(!e->key)goto done;
+        memcpy(e->key,key,len);e->state=QUEUED;e->limit=limit;
+    }
+    Entry *e=&c->e[slot];e->used=++c->serial;e->frame=c->frame;e->seen=c->now;
+    if(priority>e->priority)e->priority=priority;
+    if(limit>e->limit)e->limit=limit;
+    if(e->state==READY&&e->loaded_limit<e->limit&&pending<QUEUE)e->state=QUEUED;
+    if(e->state==FAILED&&c->now>=e->retry&&pending<QUEUE)e->state=QUEUED;
+    if(e->state==QUEUED)pthread_cond_signal(&c->cv);
+    out=e->tex;
+done:pthread_mutex_unlock(&c->lock);return out;
+}
+int rh_art_pump(RhArtCache *c,size_t budget){
+    if(!c||!budget||pthread_mutex_trylock(&c->lock))return 0;
+    int best=-1;
+    for(int i=0;i<CAP;i++){
+        Entry *e=&c->e[i];if(e->state!=DECODED&&e->state!=UPLOADING)continue;
+        if(e->state==UPLOADING){best=i;break;}
+        if(best<0||e->priority>c->e[best].priority)best=i;
+    }
+    if(best<0){pthread_mutex_unlock(&c->lock);return 0;}
+    Entry *e=&c->e[best];size_t bytes=e->reserved;
+    if(e->state==DECODED){
+        while(bytes>c->gpu_budget-c->gpu&&evict(c,best)>=0){}
+        if(bytes>c->gpu_budget-c->gpu){fail(c,e);pthread_mutex_unlock(&c->lock);return 0;}
+        glGenTextures(1,&e->upload);glBindTexture(GL_TEXTURE_2D,e->upload);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,e->px.w,e->px.h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        e->state=UPLOADING;
+    }
+    glBindTexture(GL_TEXTURE_2D,e->upload);
+    size_t stride=(size_t)e->px.w*4;int lines=(int)(budget/stride);
+    if(lines<1)lines=1;
+    if(lines>e->px.h-e->y)lines=e->px.h-e->y;
+    glTexSubImage2D(GL_TEXTURE_2D,0,0,e->y,e->px.w,lines,GL_RGBA,GL_UNSIGNED_BYTE,e->px.pixels+(size_t)e->y*stride);
+    rh_gl_forget_texture(c->gl);
+    if(glGetError()!=GL_NO_ERROR||!e->upload){
+        if(e->upload)glDeleteTextures(1,&e->upload);
+        e->upload=0;fail(c,e);pthread_mutex_unlock(&c->lock);return 0;
+    }
+    e->y+=lines;
+    if(e->y==e->px.h){
+        if(e->tex.tex)glDeleteTextures(1,&e->tex.tex);
+        c->gpu-=e->bytes;e->bytes=bytes;c->gpu+=bytes;
+        e->tex=(RhArtTexture){e->upload,e->px.w,e->px.h};e->upload=0;
+        drop_px(c,e);e->state=READY;e->failures=0;
+    }
+    pthread_mutex_unlock(&c->lock);return 1;
+}
+size_t rh_art_gpu_bytes(RhArtCache *c){pthread_mutex_lock(&c->lock);size_t bytes=c->gpu;pthread_mutex_unlock(&c->lock);return bytes;}

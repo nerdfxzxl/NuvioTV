@@ -21,7 +21,7 @@ jobs:
           git diff --exit-code 4b8b12bac4e4adeb972c242ad8cf4ea68e3d796e -- app native/usenet DV7
           git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player DV7
       - name: Install offscreen GLES test dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri
+        run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri libsdl2-dev libsdl2-ttf-dev fonts-dejavu-core
       - name: Verify upstream source provenance and compile host tests
         run: |
           python3 native/reborn-home/check-provenance.py
@@ -34,11 +34,16 @@ jobs:
       - name: Compile isolated native foundation for TV ARM32 and phone ARM64
         run: |
           sdkmanager --install "ndk;29.0.14206865" "cmake;3.22.1"
+          mkdir -p /tmp/reborn-sdl
+          curl -fLsS --retry 3 https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz | tar xz -C /tmp/reborn-sdl
+          curl -fLsS --retry 3 https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.22.0/SDL2_ttf-2.22.0.tar.gz | tar xz -C /tmp/reborn-sdl
           for abi in armeabi-v7a arm64-v8a; do
             cmake -S native/reborn-home -B "/tmp/reborn-home-$abi" -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/29.0.14206865/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+              -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
+              -DRH_SDL_INCLUDE=/tmp/reborn-sdl/SDL2-2.30.9/include -DRH_TTF_INCLUDE=/tmp/reborn-sdl/SDL2_ttf-2.22.0
             cmake --build "/tmp/reborn-home-$abi" --parallel 2
             test -s "/tmp/reborn-home-$abi/libreborn_home_foundation.a"
             test -s "/tmp/reborn-home-$abi/libreborn_home_graphics.a"
+            test -s "/tmp/reborn-home-$abi/libreborn_home_cache.a"
           done
