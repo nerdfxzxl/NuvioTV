@@ -11,6 +11,7 @@ typedef struct {GLuint tex;float w,h;int pw,ph;} RhTextLine;
  * Context and all cache calls are render-thread owned. */
 RhTextCache *rh_text_create(RhGles *gl,const char *const paths[6],size_t budget);
 void rh_text_destroy(RhTextCache *c);
+void rh_text_destroy_context(RhTextCache *c,int valid);
 void rh_text_begin(RhTextCache *c);
 RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *utf8,float scale,unsigned rgb);
 int rh_text_draw(RhTextCache *c,RhTextLine line,float x,float y,float alpha);

@@ -83,13 +83,17 @@ RhArtCache *rh_art_create(RhGles *gl,size_t gpu,size_t cpu,RhArtDecode decode,vo
     if(pthread_create(&c->worker,NULL,worker,c)){pthread_cond_destroy(&c->cv);pthread_mutex_destroy(&c->lock);free(c);return NULL;}
     c->started=1;return c;
 }
-void rh_art_destroy(RhArtCache *c){
+void rh_art_destroy_context(RhArtCache *c,int valid){
     if(!c)return;
     pthread_mutex_lock(&c->lock);c->stop=1;pthread_cond_signal(&c->cv);pthread_mutex_unlock(&c->lock);
     if(c->started)pthread_join(c->worker,NULL);
-    for(int i=0;i<CAP;i++)drop_entry(c,&c->e[i]);
+    for(int i=0;i<CAP;i++){
+        if(!valid){c->e[i].tex.tex=0;c->e[i].upload=0;}
+        drop_entry(c,&c->e[i]);
+    }
     pthread_cond_destroy(&c->cv);pthread_mutex_destroy(&c->lock);free(c);
 }
+void rh_art_destroy(RhArtCache *c){rh_art_destroy_context(c,1);}
 void rh_art_begin(RhArtCache *c,uint64_t now){
     pthread_mutex_lock(&c->lock);c->now=now;c->frame++;
     /* Cold queued work is abandoned before spending network/decode time. */

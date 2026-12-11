@@ -12,6 +12,8 @@ typedef struct RhArtCache RhArtCache;
 typedef struct {GLuint tex;int w,h;} RhArtTexture;
 RhArtCache *rh_art_create(RhGles *gl,size_t gpu_budget,size_t cpu_budget,RhArtDecode decode,void *user);
 void rh_art_destroy(RhArtCache *c);
+/* Context loss: join worker and release CPU data without deleting GL names in another context. */
+void rh_art_destroy_context(RhArtCache *c,int valid);
 void rh_art_begin(RhArtCache *c,uint64_t now_ms);
 RhArtTexture rh_art_request(RhArtCache *c,const char *key,int hero,int priority);
 /* Bounded render-thread upload, one stripe at most per call. */

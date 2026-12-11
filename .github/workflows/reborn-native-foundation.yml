@@ -49,6 +49,11 @@ jobs:
             test -s "/tmp/reborn-home-$abi/libreborn_home_graphics.a"
             test -s "/tmp/reborn-home-$abi/libreborn_home_cache.a"
             test -s "/tmp/reborn-home-$abi/libreborn_home_services.a"
+            test -s "/tmp/reborn-home-$abi/libreborn_home.so"
+            "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only "/tmp/reborn-home-$abi/libreborn_home.so" > "/tmp/reborn-exports-$abi.txt"
+            for method in Create Configure Attach Detach Destroy Begin Submit Frame Key Activate Request; do
+              grep -q "Java_com_nuvio_tv_nativeui_NativeHomeEngine_native$method$" "/tmp/reborn-exports-$abi.txt"
+            done
           done
 
   application-source:

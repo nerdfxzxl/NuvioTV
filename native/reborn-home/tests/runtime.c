@@ -1,0 +1,70 @@
+#include "runtime/runtime.h"
+#include <EGL/egl.h>
+#include <SDL.h>
+#include <assert.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static atomic_int decoded;
+static RhServiceAction last;
+static int actions;
+static RhPixels art(void *user,uint64_t epoch,uint64_t revision,const char *key,int limit){
+    (void)user;assert(epoch==7&&revision==1&&strlen(key)==64&&limit>=640);
+    atomic_fetch_add(&decoded,1);
+    unsigned char *p=malloc(16*16*4);assert(p);
+    for(int i=0;i<256;i++){p[4*i]=0;p[4*i+1]=255;p[4*i+2]=0;p[4*i+3]=255;}
+    return (RhPixels){p,16,16};
+}
+static void action(void *user,const RhServiceAction *a){(void)user;last=*a;actions++;}
+static EGLContext create_context(EGLDisplay d,EGLConfig c,EGLSurface s){
+    EGLint ca[]={EGL_CONTEXT_CLIENT_VERSION,2,EGL_NONE};
+    EGLContext ctx=eglCreateContext(d,c,EGL_NO_CONTEXT,ca);
+    assert(ctx!=EGL_NO_CONTEXT&&eglMakeCurrent(d,s,s,ctx));return ctx;
+}
+int main(int argc,char **argv){
+    assert(argc==2);
+    FILE *f=fopen(argv[1],"rb");assert(f&&!fseek(f,0,SEEK_END));
+    long n=ftell(f);assert(n>0&&n<RH_WIRE_MAX);rewind(f);
+    unsigned char *wire=malloc((size_t)n);assert(wire&&fread(wire,1,(size_t)n,f)==(size_t)n);fclose(f);
+    EGLDisplay d=eglGetDisplay(EGL_DEFAULT_DISPLAY);assert(eglInitialize(d,NULL,NULL)&&eglBindAPI(EGL_OPENGL_ES_API));
+    EGLint a[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES2_BIT,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_NONE};
+    EGLConfig c;EGLint count;assert(eglChooseConfig(d,a,&c,1,&count)&&count);
+    EGLint sa[]={EGL_WIDTH,320,EGL_HEIGHT,180,EGL_NONE};EGLSurface surface=eglCreatePbufferSurface(d,c,sa);assert(surface!=EGL_NO_SURFACE);
+    EGLContext ctx=create_context(d,c,surface);assert(SDL_Init(0)==0);
+    RhRenderConfig config={{1920,1080,198,1816,1,1,1,1,0,1,1,1},0,1,0,1};
+    RhRuntime *r=rh_runtime_create(&config,(RhRuntimeCallbacks){art,action,NULL});assert(r);
+    const char *font="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+    const char *fonts[6]={font,font,font,font,font,font};
+    assert(rh_runtime_attach(r,fonts,8*1024*1024,8*1024*1024));
+    assert(rh_runtime_begin(r,7)&&rh_runtime_submit(r,wire,(size_t)n));
+    RhRuntimeFrame frame;
+    assert(rh_runtime_frame(r,320,180,100,.016f,&frame)&&frame.epoch==7&&frame.revision==1);
+    int green=0;
+    for(int i=0;i<1000&&!green;i++){
+        assert(rh_runtime_frame(r,320,180,(uint32_t)(116+i*16),.016f,&frame));
+        unsigned char p[4];glReadPixels(260,140,1,1,GL_RGBA,GL_UNSIGNED_BYTE,p);
+        green=p[1]>p[0]+20;SDL_Delay(1);
+    }
+    assert(green&&atomic_load(&decoded)>0&&frame.draws>0&&frame.revision==0);
+    assert(rh_runtime_activate(r,0)&&actions==1&&last.kind==RH_ACTION_HERO&&last.epoch==7&&last.revision==1);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_CONTINUE);
+    assert(rh_runtime_request(r,RH_ACTION_LOAD,2,-1)&&last.kind==RH_ACTION_LOAD);
+    assert(!rh_runtime_request(r,RH_ACTION_OPEN,2,0));
+    assert(rh_runtime_frame(r,320,180,20000,.016f,&frame)&&frame.draws>0);
+    /* Lose the original context and create an unrelated context before detaching.
+     * Old object names may overlap; abandoning must not delete new context GL names. */
+    assert(eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));
+    assert(eglDestroyContext(d,ctx));ctx=create_context(d,c,surface);
+    GLuint sentinel;glGenTextures(1,&sentinel);glBindTexture(GL_TEXTURE_2D,sentinel);
+    unsigned char pixel[4]={255,0,0,255};glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
+    rh_runtime_detach(r,0);assert(glIsTexture(sentinel));glDeleteTextures(1,&sentinel);
+    assert(rh_runtime_attach(r,fonts,8*1024*1024,8*1024*1024));
+    assert(rh_runtime_frame(r,320,180,20016,.016f,&frame)&&frame.draws>0);
+    assert(rh_runtime_begin(r,8)&&!rh_runtime_activate(r,0)&&!rh_runtime_submit(r,wire,(size_t)n));
+    assert(rh_runtime_frame(r,320,180,20032,.016f,&frame)&&frame.draws==0);
+    rh_runtime_destroy(r,1);free(wire);SDL_Quit();
+    assert(eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));eglDestroyContext(d,ctx);eglDestroySurface(d,surface);eglTerminate(d);
+    puts("PASS native runtime real pixels, action callbacks, context replacement and profile revocation");return 0;
+}

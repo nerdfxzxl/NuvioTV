@@ -1,0 +1,24 @@
+#ifndef RH_RUNTIME_H
+#define RH_RUNTIME_H
+#include "services/mailbox.h"
+#include "graphics/art_cache.h"
+#include "graphics/text_cache.h"
+typedef struct RhRuntime RhRuntime;
+typedef RhPixels (*RhRuntimeArtwork)(void *,uint64_t,uint64_t,const char *,int);
+typedef void (*RhRuntimeAction)(void *,const RhServiceAction *);
+typedef struct {RhRuntimeArtwork artwork;RhRuntimeAction action;void *user;} RhRuntimeCallbacks;
+typedef struct {uint64_t epoch,revision;unsigned draws;} RhRuntimeFrame;
+/* One renderer-thread owner. The only other thread is the artwork worker.
+ * No SDLActivity, application router, audio/player, or network owner. */
+RhRuntime *rh_runtime_create(const RhRenderConfig *cfg,RhRuntimeCallbacks cb);
+int rh_runtime_attach(RhRuntime *r,const char *const fonts[6],size_t gpu,size_t cpu);
+void rh_runtime_detach(RhRuntime *r,int context_valid);
+void rh_runtime_destroy(RhRuntime *r,int context_valid);
+int rh_runtime_begin(RhRuntime *r,uint64_t epoch);
+int rh_runtime_submit(RhRuntime *r,const void *wire,size_t len);
+int rh_runtime_configure(RhRuntime *r,const RhRenderConfig *cfg);
+int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFrame *out);
+RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int menu_top);
+int rh_runtime_activate(RhRuntime *r,int long_press);
+int rh_runtime_request(RhRuntime *r,int kind,int row,int col);
+#endif

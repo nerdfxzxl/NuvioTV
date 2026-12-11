@@ -46,13 +46,17 @@ RhTextCache *rh_text_create(RhGles *gl,const char *const paths[6],size_t budget)
     for(int i=0;i<6;i++)if(paths[i]&&!(c->paths[i]=copy(paths[i]))){rh_text_destroy(c);return NULL;}
     return c;
 }
-void rh_text_destroy(RhTextCache *c){
+void rh_text_destroy_context(RhTextCache *c,int valid){
     if(!c)return;
-    for(int i=0;i<LINES;i++)drop(c,&c->lines[i]);
+    for(int i=0;i<LINES;i++){
+        if(!valid)c->lines[i].line.tex=0;
+        drop(c,&c->lines[i]);
+    }
     for(int i=0;i<FACES;i++)if(c->faces[i].font)TTF_CloseFont(c->faces[i].font);
     for(int i=0;i<6;i++)free(c->paths[i]);
     free(c);
 }
+void rh_text_destroy(RhTextCache *c){rh_text_destroy_context(c,1);}
 void rh_text_begin(RhTextCache *c){c->frame++;c->frame_count=0;c->frame_ms=0;}
 RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale,unsigned rgb){
     RhTextLine empty={0};int size,weight;
