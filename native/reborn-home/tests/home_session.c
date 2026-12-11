@@ -17,7 +17,8 @@ int main(void){
     for(int i=0;i<3;i++) assert(rh_home_key(&s,RH_NAV_RIGHT,0,0)==RH_HOME_MOVED);
     assert(rh_home_key(&s,RH_NAV_DOWN,0,0)==RH_HOME_MOVED && s.focus.fileira==2 && s.focus.coluna==1);
     assert(rh_home_key(&s,RH_NAV_UP,0,0)==RH_HOME_MOVED && s.focus.fileira==0);
-    assert(s.focus.coluna==3); /* nearest center after moving vertically */
+    assert(s.focus.coluna==4); /* wide center 1000 is closest to narrow center 1050 */
+    assert(rh_home_key(&s,RH_NAV_LEFT,0,0)==RH_HOME_MOVED && s.focus.coluna==3);
     assert(rh_home_key(&s,RH_NAV_LEFT,0,0)==RH_HOME_MOVED && s.focus.coluna==2);
     rh_home_release(&s,RH_NAV_LEFT);
     const RhItemIdentity changed[]={{"B","movie"},{"A","movie"},{"C","movie"},{"D","movie"},{"B","series"}};
