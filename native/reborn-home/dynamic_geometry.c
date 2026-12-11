@@ -13,24 +13,49 @@ static float scale_focus(const RhGeometry *g,TipoFileira t) {
     if(t==FILEIRA_HEROI) return 0.0f;
     return g->focus_border ? 0.0f : 0.06f;
 }
-int rh_dynamic_measure(const RhGeometry *g,TipoFileira t,int pref,float size_factor,int stacked,RhRowGeometry *out) {
-    if(!g || !out || !isfinite(size_factor) || size_factor<=0 || g->poster_k<=0 ||
+int rh_dynamic_stage_split(int hero_focus,TipoFileira t) {
+    return !hero_focus && (t==FILEIRA_PALCO || t==FILEIRA_HEROI_DIVIDIDO);
+}
+static int portrait(const RhGeometry *g,const RhGeometryVariant *v) {
+    return v->mobile && g->height>g->width;
+}
+float rh_dynamic_variant_top(const RhGeometry *g,const RhGeometryVariant *v) {
+    return anc(g,portrait(g,v)&&!g->hero_enabled?NV_DIN_TOPO_FIL:
+        v->stage_split?NV_SHELF_TOP:NV_DIN_TOPO_FIL);
+}
+float rh_dynamic_variant_gap(const RhGeometry *g,const RhGeometryVariant *v) {
+    return (v->stage_split?(g->landscape_posters?NV_FILEIRA_GAP_LAND:NV_FILEIRA_GAP):
+        NV_DIN_FILEIRA_GAP)*g->row_gap_factor;
+}
+float rh_dynamic_variant_hero_push(const RhGeometry *g,const RhGeometryVariant *v) {
+    if(!g->hero_enabled) return 0;
+    if(!portrait(g,v)) return fmaxf(0,g->height+16.0f-rh_dynamic_variant_top(g,v));
+    if(v->stage_split) return 620.0f-anc(g,NV_SHELF_TOP);
+    return anc(g,620.0f)-anc(g,NV_DIN_TOPO_FIL);
+}
+int rh_dynamic_measure_variant(const RhGeometry *g,const RhGeometryVariant *v,TipoFileira row_type,int pref,float size_factor,int stacked,RhRowGeometry *out) {
+    TipoFileira t=row_type;
+    if(!g || !v || !out || !isfinite(size_factor) || size_factor<=0 || g->poster_k<=0 ||
        g->width<=0 || g->height<=0 || g->title_gap_factor<=0 || g->anchor_k<=0) return 0;
     float w=0,h=0,k=g->poster_k,offset=0,extra=0;
+    float phone=portrait(g,v)?util(g)*0.28f/(NV_CARD_W*k):1.0f;
+    if(row_type==FILEIRA_CATALOGOS) t=v->folder_style;
     switch(t) {
-    case FILEIRA_POSTER: case FILEIRA_TOP10_NUM: case FILEIRA_LINHA_TEMPO:
-        w=NV_CARD_W*k;h=NV_CARD_H*k;break;
+    case FILEIRA_POSTER: case FILEIRA_TOP10_NUM:
+        w=NV_CARD_W*k*phone;h=NV_CARD_H*k*phone;break;
+    case FILEIRA_LINHA_TEMPO: w=NV_CARD_W*k;h=NV_CARD_H*k;break;
     case FILEIRA_NORMAL:
-        w=(g->landscape_posters?NV_CARD_LAND_W:NV_CARD_W)*k;
-        h=(g->landscape_posters?NV_CARD_LAND_H:NV_CARD_H)*k;break;
+        w=(g->landscape_posters?NV_CARD_LAND_W:NV_CARD_W)*k*phone;
+        h=(g->landscape_posters?NV_CARD_LAND_H:NV_CARD_H)*k*phone;break;
     case FILEIRA_CONTINUE: w=NV_DESTAQUE_W*k;h=NV_DESTAQUE_H*k;break;
-    case FILEIRA_DESTAQUE: w=NV_DIN_DEST_W*k;h=NV_DIN_DEST_H*k;break;
+    case FILEIRA_DESTAQUE: w=(v->stage_split?NV_DESTAQUE_EDITORIAL_W:NV_DIN_DEST_W)*k;h=(v->stage_split?NV_DESTAQUE_EDITORIAL_H:NV_DIN_DEST_H)*k;break;
     case FILEIRA_FICHA: w=NV_FICHA_W*k;h=NV_CARD_H*k;break;
     case FILEIRA_PALCO: w=NV_CARD_W*k*NV_PALCO_ESC;h=NV_CARD_H*k*NV_PALCO_ESC;break;
     case FILEIRA_POSTER_GRANDE: w=NV_POSTER_G_W*k;h=NV_POSTER_G_H*k;break;
     case FILEIRA_HEROI_DIVIDIDO: {
         float panel=util(g)*NV_DIV_PAINEL_F;
         h=fminf(panel*9.0f/16.0f,(util(g)-panel-NV_DIV_VAO-2*NV_CARD_GAP)*0.5f);
+        if(v->stage_split) h=fminf(h,g->height-rh_dynamic_variant_top(g,v)-NV_LEGACY_ROW_HEAD_H-NV_DIV_META_H-24.0f);
         w=h*2.0f/3.0f;offset=panel+NV_DIV_VAO;break;
     }
     case FILEIRA_REDONDA: w=NV_REDONDA_D*k;h=NV_REDONDA_D*k;break;
@@ -41,27 +66,69 @@ int rh_dynamic_measure(const RhGeometry *g,TipoFileira t,int pref,float size_fac
     case FILEIRA_SERVICO: w=360.0f*k;h=203.0f*k;break;
     case FILEIRA_TOP10: w=212.0f*k;h=320.0f*k;break;
     case FILEIRA_RETORNO: w=680.0f*k;h=178.0f*k;break;
-    default: return 0; /* No invented geometry for unported synthetic rows. */
+    case FILEIRA_SOCIAL:
+        w=540.0f*k;
+        if(v->social_style!=5 && v->social_invite) h=(NV_DESTAQUE_H+76.0f)*k;
+        else {
+            static const float heights[]={NV_DESTAQUE_H+76.0f,320.0f,410.0f,112.0f,376.0f,240.0f};
+            int style=v->social_style;
+            h=heights[style>=0&&style<6?style:5]*k;
+        }
+        break;
+    case FILEIRA_CATALOGOS:
+        if(v->folder_shape==RH_FOLDER_SQUARE) w=h=NV_CARD_H*k*phone;
+        else if(v->folder_shape==RH_FOLDER_POSTER) {w=NV_CARD_W*k*phone;h=NV_CARD_H*k*phone;}
+        else if(v->mobile) {w=NV_CARD_LAND_W*k*phone;h=NV_CARD_LAND_H*k*phone;}
+        else {w=360.0f*k;h=203.0f*k;}
+        break;
+    default: return 0;
     }
     if(t==FILEIRA_TOP10_NUM) offset=NV_TOP10_NUM_FAIXA;
     if(stacked && t==FILEIRA_TOP10) w=680.0f;
-    if(t!=FILEIRA_HEROI && t!=FILEIRA_HEROI_DIVIDIDO) {
-        float e=size_factor*fil_tipo_fator(pref);
-        w*=e;h*=e;
+    if(row_type!=FILEIRA_HEROI && row_type!=FILEIRA_HEROI_DIVIDIDO) {
+        float factor=fil_tipo_fator(pref),e=size_factor*factor,wide=1.0f;
+        float hmax=(g->height-rh_dynamic_variant_top(g,v)-NV_LEGACY_ROW_HEAD_H-24.0f)/
+            (1.0f+scale_focus(g,t))-(g->focus_border?NV_ANEL_FOCO:0);
+        if(v->stage_split && t==FILEIRA_DESTAQUE_QUADRADO && factor>1.0f){
+            float cap=fmaxf(1,hmax/(NV_DESTAQUE_QUADRADO_H*k));
+            if(factor<fil_tipo_fator(FIL_TIPO_DESTAQUE_QUADRADO_G)) cap=1+(cap-1)*0.5f;
+            e=fminf(e,cap);
+        }
+        if(v->stage_split && t==FILEIRA_POSTER_GRANDE &&
+            (row_type!=FILEIRA_CATALOGOS || factor>1)){
+            float original=e;
+            e=fminf(e,hmax/(NV_POSTER_G_H*k));
+            if(factor>1 && !portrait(g,v) && e>0) wide=fminf(1.3f,original/e);
+        }
+        if(portrait(g,v)) e=fminf(e,0.9f*(util(g)-(row_type==FILEIRA_CATALOGOS?0:offset))/w);
+        w*=e*wide;h*=e;
     }
-    if(t==FILEIRA_LINHA_TEMPO) extra=NV_TEMPO_FAIXA_H;
-    else if(t==FILEIRA_PALCO) extra=70.0f;
-    else if(t==FILEIRA_HEROI_DIVIDIDO) extra=NV_DIV_META_H;
-    if(t==FILEIRA_REDONDA || (g->poster_labels &&
-       (t==FILEIRA_POSTER || (t==FILEIRA_NORMAL && !g->landscape_posters)))) extra+=NV_POSTER_COPY_H;
+    if(row_type==FILEIRA_LINHA_TEMPO) extra=NV_TEMPO_FAIXA_H;
+    else if(row_type==FILEIRA_PALCO) extra=70.0f;
+    else if(row_type==FILEIRA_HEROI_DIVIDIDO) extra=NV_DIV_META_H;
+    if(row_type==FILEIRA_REDONDA || (g->poster_labels &&
+       (row_type==FILEIRA_POSTER || (row_type==FILEIRA_NORMAL && !g->landscape_posters)))) extra+=NV_POSTER_COPY_H;
     float gap=NV_CARD_GAP*g->title_gap_factor;
     if(t==FILEIRA_HEROI_DIVIDIDO) gap=NV_CARD_GAP;
     else if(t==FILEIRA_DESTAQUE || t==FILEIRA_DESTAQUE_QUADRADO)
         gap=fmaxf(NV_CARD_GAP,NV_CARD_GAP_GRANDE*g->title_gap_factor);
     else if(t==FILEIRA_TOP10_NUM) gap+=offset;
     if(w<=0 || h<=0) return 0;
-    *out=(RhRowGeometry){t,w,h,h+extra,gap,offset,(t==FILEIRA_PALCO?w*NV_PALCO_VIZ:w)+gap};
+    if(row_type==FILEIRA_CATALOGOS) {gap-=offset;offset=0;}
+    *out=(RhRowGeometry){row_type,w,h,h+extra,gap,offset,(row_type==FILEIRA_PALCO?w*NV_PALCO_VIZ:w)+gap};
     return 1;
+}
+int rh_dynamic_measure(const RhGeometry *g,TipoFileira t,int pref,float size_factor,int stacked,RhRowGeometry *out) {
+    const RhGeometryVariant v={0,0,0,0,FILEIRA_CATALOGOS,RH_FOLDER_LANDSCAPE};
+    return rh_dynamic_measure_variant(g,&v,t,pref,size_factor,stacked,out);
+}
+float rh_dynamic_variant_scroll_y(const RhGeometry *g,const RhGeometryVariant *v,
+    const RhRowGeometry *rows,size_t count,size_t index) {
+    if(!v->stage_split) return rh_dynamic_center(g,rows,count,index);
+    if(!rows || index>=count) return 0;
+    float y=0,gap=rh_dynamic_variant_gap(g,v);
+    for(size_t i=0;i<index;i++) y+=NV_LEGACY_ROW_HEAD_H+rows[i].total_height+gap;
+    return y;
 }
 float rh_dynamic_center(const RhGeometry *g,const RhRowGeometry *rows,size_t count,size_t index) {
     if(!rows || index>=count) return 0;

@@ -13,8 +13,23 @@ typedef struct {
     TipoFileira type;
     float width, height, total_height, gap, x_offset, step;
 } RhRowGeometry;
-/* AUTO must be resolved by catalogue policy first. Synthetic/collection
- * shapes and Stage/Split temporary Moderna layout are separate follow-ups. */
+/* Extended context for the original Dynamic renderer. Stage/Split focus
+ * temporarily uses Moderna geometry; saved layout remains Dynamic. */
+typedef enum { RH_FOLDER_LANDSCAPE, RH_FOLDER_SQUARE, RH_FOLDER_POSTER } RhFolderShape;
+typedef struct {
+    int mobile, stage_split, social_style, social_invite;
+    TipoFileira folder_style; /* FILEIRA_CATALOGOS = automatic folder shape */
+    RhFolderShape folder_shape;
+} RhGeometryVariant;
+int rh_dynamic_measure_variant(const RhGeometry *g,const RhGeometryVariant *v,
+    TipoFileira type,int preference,float size_factor,int stacked,RhRowGeometry *out);
+int rh_dynamic_stage_split(int hero_focus,TipoFileira focused_type);
+float rh_dynamic_variant_top(const RhGeometry *g,const RhGeometryVariant *v);
+float rh_dynamic_variant_gap(const RhGeometry *g,const RhGeometryVariant *v);
+float rh_dynamic_variant_scroll_y(const RhGeometry *g,const RhGeometryVariant *v,
+    const RhRowGeometry *rows,size_t count,size_t index);
+float rh_dynamic_variant_hero_push(const RhGeometry *g,const RhGeometryVariant *v);
+/* AUTO must be resolved by catalogue policy first. */
 int rh_dynamic_measure(const RhGeometry *g, TipoFileira type, int preference,
                        float size_factor, int stacked, RhRowGeometry *out);
 float rh_dynamic_center(const RhGeometry *g,const RhRowGeometry *rows,size_t count,size_t index);
