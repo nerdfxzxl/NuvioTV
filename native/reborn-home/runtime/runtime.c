@@ -1,6 +1,7 @@
 #include "runtime.h"
 #include "layout.h"
 #include "gesture.h"
+#include "special_geometry.h"
 #include <stdio.h>
 #include <time.h>
 #include <SDL_ttf.h>
@@ -29,6 +30,7 @@ struct RhRuntime {
     uint32_t pointer_since;
     struct {RhCardRect rect;int row,col;} hits[512];
     unsigned char load_requested[RH_HOME_MAX_ROWS],more_requested[RH_HOME_MAX_ROWS];
+    uint32_t rank_requested[RH_HOME_MAX_ROWS],rank_ready[RH_HOME_MAX_ROWS];
 };
 static void identity(RhRuntime *r,uint64_t epoch,uint64_t rev){
     pthread_mutex_lock(&r->identity_lock);r->epoch=epoch;r->revision=rev;pthread_mutex_unlock(&r->identity_lock);
@@ -74,6 +76,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     if(!r||!rh_mailbox_begin(&r->mailbox,epoch))return 0;
     identity(r,epoch,0);r->hero=0;r->hero_since=0;r->hit_count=0;
     r->focus_row=r->focus_col=-1;r->ok_down=r->ok_long=r->clock_focus=0;
+    memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
     memset(&r->gesture,0,sizeof r->gesture);
     memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
     /* A new profile immediately retires borrowed renderer storage. */
@@ -108,10 +111,41 @@ static void label(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,flo
     rh_gl_clip(&r->gl,x,y,width,l.h);(void)rh_text_draw(r->text,l,x,y,alpha);rh_gl_unclip();
 }
 static const char *first(const char *a,const char *b){return a&&*a?a:b;}
+/* Legacy home.c numeraisAlfa/desenhaNumeral: request the visible history
+ * window together, then reveal as a group rather than one glyph per frame. */
+static float rank_alpha(RhRuntime *r,int row){
+    if(!r->rank_requested[row])r->rank_requested[row]=r->now?r->now:1;
+    if(!r->rank_ready[row]){
+        const RhRowGeometry *m=&r->session.home.geometry[row];
+        const RhGeometry *g=&r->session.config.geometry;
+        int start=(int)fmaxf(0,floorf(r->session.home.scroll_x[row]/fmaxf(1,m->step))-2);
+        int end=start+(int)ceilf(g->width/fmaxf(1,m->step))+4;
+        int n=r->active->rows[row].count,missing=0;
+        if(end>n)end=n;
+        for(int c=start;c<end;c++){
+            char rank[16];snprintf(rank,sizeof rank,"%d",c+1);
+            if(!rh_text_line(r->text,TXT_RANK_GRANDE,rank,1,0xe8eaf0).tex)missing=1;
+        }
+        if(missing&&r->now-r->rank_requested[row]<400u)return 0;
+        r->rank_ready[row]=r->now?r->now:1;
+    }
+    return r->session.config.reduced?1:fminf(1,(float)(r->now-r->rank_ready[row])/180.f);
+}
+static void numeral(RhRuntime *r,const RhRenderCard *card,float alpha){
+    if(alpha<=.003f)return;
+    char rank[16];snprintf(rank,sizeof rank,"%d",card->col+1);
+    RhTextLine line=rh_text_line(r->text,TXT_RANK_GRANDE,rank,1,0xe8eaf0);
+    if(!line.tex)return;
+    const RhRowGeometry *m=&r->session.home.geometry[card->row];
+    RhCardRect q=rh_rank_rect(card->rect,line.w,line.h,m->step-m->width-NV_TOP10_NUM_FOLGA);
+    RhGlDraw d=draw(q,GFX_TEXTO,.86f*alpha,0);d.texture=line.tex;
+    (void)rh_gl_draw(&r->gl,&d);
+}
 static void row_sink(void *user,const RhRenderRow *row){
     RhRuntime *r=user;const RhGeometry *g=&r->session.config.geometry;
     const RhServiceRow *s=&r->active->rows[row->row];
     label(r,s->title,TXT_ROW_TITULO,g->content_x,row->y,g->content_right-g->content_x,row->alpha);
+    if(row->type==FILEIRA_TOP10_NUM)(void)rank_alpha(r,row->row);
     if(s->kind==RH_ROW_LOADING){
         if(!r->load_requested[row->row]){r->load_requested[row->row]=1;(void)rh_runtime_request(r,RH_ACTION_LOAD,row->row,-1);}
         const RhRowGeometry *m=&r->session.home.geometry[row->row];
@@ -132,14 +166,28 @@ static void card_sink(void *user,const RhRenderCard *card){
         label(r,"See all",TXT_BODY,q.x+16,q.y+16,q.w-32,alpha);
     } else {
         const RhServiceCard *s=&row->cards[card->col];
+        if(card->type==FILEIRA_TOP10_NUM)numeral(r,card,alpha*rank_alpha(r,card->row));
+        if(card->type==FILEIRA_FICHA){
+            RhCardRect island=rh_ficha_island(q);
+            float a=alpha*(.06f+.94f*card->focus);
+            if(island.w>68&&island.h>44){
+                solid(r,island,NV_FICHA_RAIO,.14f,a);
+                float tx=island.x+34,tw=island.w-68,y=island.y+22;
+                label(r,s->title,TXT_ILHA_NOME,tx,y,tw,a);
+                y+=40;
+                if(s->meta&&*s->meta){label(r,s->meta,TXT_ILHA_META,tx,y,tw,.78f*a);y+=30;}
+                if(y+28<island.y+island.h-20)label(r,s->synopsis,TXT_ILHA_TEXTO,tx,y,tw,.66f*a);
+            }
+            q.w=q.h*2.f/3.f;
+        }
         int wide=q.w>q.h||card->open>.15f;
         const char *key=wide?first(s->backdrop,s->poster):first(s->poster,s->backdrop);
         artwork(r,key,q,0,card->focused?3:1,alpha,card->focus,radius);
-        if(card->type==FILEIRA_TOP10_NUM||card->type==FILEIRA_TOP10){
+        if(card->type==FILEIRA_TOP10){
             char rank[16];snprintf(rank,sizeof rank,"%d",card->col+1);
             label(r,rank,TXT_RANK_GRANDE,q.x-36,q.y+q.h*.28f,q.w,alpha);
         }
-        if(row->kind==RH_ROW_CONTINUE||row->kind==RH_ROW_UPCOMING||wide||card->type==FILEIRA_POSTER_GRANDE||card->type==FILEIRA_FICHA||card->type==FILEIRA_PALCO){
+        if(row->kind==RH_ROW_CONTINUE||row->kind==RH_ROW_UPCOMING||wide||card->type==FILEIRA_POSTER_GRANDE||card->type==FILEIRA_PALCO){
             RhGlDraw d=draw(q,GFX_VEU_CARD,alpha,radius);d.color[0]=d.color[1]=d.color[2]=0;
             (void)rh_gl_draw(&r->gl,&d);
             label(r,s->title,TXT_BODY,q.x+16,q.y+q.h-48,q.w-32,alpha);
@@ -203,7 +251,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
     if(r->ok_down&&!r->ok_long&&now-r->ok_since>=500u){r->ok_long=1;(void)rh_runtime_activate(r,1);}
     if(rh_service_apply(&r->mailbox,&r->session,&r->active)){
         identity(r,r->active->epoch,r->active->revision);out->epoch=r->active->epoch;out->revision=r->active->revision;
-        r->focus_row=r->focus_col=-1;memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
+        r->focus_row=r->focus_col=-1;memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
     }
     const RhGeometry *g=&r->session.config.geometry;
     rh_gl_begin(&r->gl,w,h,g->width,g->height);

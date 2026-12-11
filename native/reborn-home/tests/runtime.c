@@ -1,5 +1,7 @@
 #include "runtime/runtime.h"
 #include "gesture.h"
+#include "runtime/special_geometry.h"
+#include <math.h>
 #include <EGL/egl.h>
 #include <SDL.h>
 #include <assert.h>
@@ -24,6 +26,11 @@ static EGLContext create_context(EGLDisplay d,EGLConfig c,EGLSurface s){
     assert(ctx!=EGL_NO_CONTEXT&&eglMakeCurrent(d,s,s,ctx));return ctx;
 }
 int main(int argc,char **argv){
+    RhCardRect rank=rh_rank_rect((RhCardRect){300,100,200,300},200,260,100);
+    assert(fabsf(rank.x-200)<.01f&&fabsf(rank.w-125)<.01f);
+    assert(fabsf(rank.y-(400-162.5f*.8f))<.01f);
+    RhCardRect ficha=rh_ficha_island((RhCardRect){200,100,540,300});
+    assert(ficha.x==422&&ficha.y==112&&ficha.w==318&&ficha.h==276);
     assert(argc==2);
     FILE *f=fopen(argv[1],"rb");assert(f&&!fseek(f,0,SEEK_END));
     long n=ftell(f);assert(n>0&&n<RH_WIRE_MAX);rewind(f);
