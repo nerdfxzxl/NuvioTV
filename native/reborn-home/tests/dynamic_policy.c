@@ -6,7 +6,10 @@
 static int near(float a,float b){return fabsf(a-b)<0.02f;}
 int main(void) {
     assert(rh_catalog_profile("Top 100 Movies")==FILEIRA_TOP10);
-    assert(rh_catalog_profile("Filmography")==FILEIRA_LINHA_TEMPO);
+    /* Preserve the actual Legacy keyword table, not an invented English alias. */
+    assert(rh_catalog_profile("Filmografia")==FILEIRA_LINHA_TEMPO);
+    assert(rh_catalog_profile("Timeline")==FILEIRA_LINHA_TEMPO);
+    assert(rh_catalog_profile("Filmography")==FILEIRA_NORMAL);
     assert(rh_catalog_profile("Netflix")==FILEIRA_SERVICO);
     assert(rh_catalog_profile("Oscar winners")==FILEIRA_COLECAO);
     RhAutoRow rows[]={
