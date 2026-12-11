@@ -1,0 +1,41 @@
+name: Reborn Native Home Foundation
+on:
+  push:
+    branches: [feature/reborn-native-home-replacement]
+    paths: ["native/reborn-home/**", ".github/workflows/reborn-native-foundation.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: reborn-native-foundation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Protect existing verified player and application wiring
+        run: |
+          git diff --exit-code 4b8b12bac4e4adeb972c242ad8cf4ea68e3d796e -- app native/usenet DV7
+          git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player DV7
+      - name: Verify upstream source provenance and compile host tests
+        run: |
+          python3 native/reborn-home/check-provenance.py
+          cmake -S native/reborn-home -B /tmp/reborn-home-host -DCMAKE_BUILD_TYPE=Debug
+          cmake --build /tmp/reborn-home-host --parallel 2
+          ctest --test-dir /tmp/reborn-home-host --output-on-failure
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Compile isolated native foundation for TV ARM32 and phone ARM64
+        run: |
+          sdkmanager --install "ndk;29.0.14206865" "cmake;3.22.1"
+          for abi in armeabi-v7a arm64-v8a; do
+            cmake -S native/reborn-home -B "/tmp/reborn-home-$abi" -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/29.0.14206865/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+            cmake --build "/tmp/reborn-home-$abi" --parallel 2
+            test -s "/tmp/reborn-home-$abi/libreborn_home_foundation.a"
+          done
