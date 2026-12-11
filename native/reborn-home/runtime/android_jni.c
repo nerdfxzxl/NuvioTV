@@ -136,3 +136,14 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeActivate)(JNIEnv *e,jobject obj,jlong ha
 JNIEXPORT jboolean JNICALL JNI_FN(nativeRequest)(JNIEnv *e,jobject obj,jlong handle,jint kind,jint row,jint col){
     (void)e;(void)obj;Host *h=host(handle);return h&&rh_runtime_request(h->runtime,kind,row,col);
 }
+
+JNIEXPORT void JNICALL JNI_FN(nativeTouch)(JNIEnv *e,jobject obj,jlong handle,jboolean mode,jint event,jlong finger,jfloat x,jfloat y,jlong now){
+    (void)e;(void)obj;Host *h=host(handle);if(h&&event>=0&&event<=3&&isfinite(x)&&isfinite(y))
+        rh_runtime_touch(h->runtime,mode,event,finger,x,y,(uint32_t)now);
+}
+JNIEXPORT void JNICALL JNI_FN(nativeCancelInput)(JNIEnv *e,jobject obj,jlong handle){
+    (void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_cancel_input(h->runtime);
+}
+JNIEXPORT void JNICALL JNI_FN(nativeTop)(JNIEnv *e,jobject obj,jlong handle){
+    (void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_top(h->runtime);
+}

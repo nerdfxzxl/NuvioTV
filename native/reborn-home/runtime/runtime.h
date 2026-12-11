@@ -21,4 +21,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
 RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int menu_top);
 int rh_runtime_activate(RhRuntime *r,int long_press);
 int rh_runtime_request(RhRuntime *r,int kind,int row,int col);
+void rh_runtime_cancel_input(RhRuntime *r);
+void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,float y,uint32_t now);
+void rh_runtime_top(RhRuntime *r);
 #endif

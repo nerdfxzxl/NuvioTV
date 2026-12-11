@@ -340,6 +340,8 @@ android {
             jniLibs.srcDirs("src/main/jniLibs")
             jniLibs.srcDir(layout.buildDirectory.dir("generated/usenet/jniLibs"))
             assets.srcDir(rootProject.file("native/usenet/licenses"))
+            jniLibs.srcDir(layout.buildDirectory.dir("generated/reborn-home/jniLibs"))
+            assets.srcDir(layout.buildDirectory.dir("generated/reborn-home/assets"))
         }
     }
 

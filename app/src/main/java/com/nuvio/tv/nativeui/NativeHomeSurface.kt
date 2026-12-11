@@ -1,0 +1,288 @@
+package com.nuvio.tv.nativeui
+
+import android.content.Context
+import android.graphics.Rect
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.ViewConfiguration
+import com.nuvio.tv.ui.util.PhoneNavigationPreferences
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+
+/** One SurfaceView in the existing Home destination, not an Activity.
+ * UI sends commands; all EGL, JNI, cache and frame calls are serialized on
+ * one HandlerThread. Context may survive a window loss via a pbuffer.
+ * Surface destruction waits only for EGL window release, never artwork I/O. */
+internal class NativeHomeSurface(
+    context: Context,
+    artwork: NativeHomeArtwork,
+    private val acknowledge: (Long,Long)->Unit,
+    private val onAction: (NativeAction)->Unit,
+    private val onPresented: ()->Unit,
+    private val onFailure: (String)->Unit
+) : SurfaceView(context), SurfaceHolder.Callback, AutoCloseable {
+    private val main=Handler(Looper.getMainLooper())
+    private val closed=AtomicBoolean(false)
+    private val thread=HandlerThread("RebornHomeGL").apply { start() }
+    private val gl=Handler(thread.looper)
+    private val renderer=Renderer(artwork)
+    private val art=artwork
+    private var foreground=false
+    private var gesture=false
+    private var pointer=-1
+    private var armed=false
+    private var longFired=false
+    private val hold=Runnable {
+        if(armed&&!longFired&&hasWindowFocus()&&hasFocus()){
+            longFired=true;post { it.engine?.activate(true) }
+        }
+    }
+    init {
+        isFocusable=true;isFocusableInTouchMode=true
+        holder.addCallback(this)
+    }
+    private fun post(f:(Renderer)->Unit) {
+        if(!closed.get())gl.post { if(!closed.get())try { f(renderer) } catch(t:Throwable){renderer.fail(t)} }
+    }
+    fun setForeground(active:Boolean) {
+        if(foreground==active)return
+        foreground=active
+        if(!active)cancelInput()
+        post { it.running=active; if(active)it.start() else it.stopWindow() }
+    }
+    private var lastConfig:NativeEngineConfig?=null
+    fun configure(config:NativeEngineConfig){
+        if(lastConfig==config)return
+        lastConfig=config;post { it.config=config;it.applyConfig() }
+    }
+    fun begin(epoch:Long)=post {
+        it.epoch=epoch;it.pending=null;it.actions.clear()
+        it.engine?.let { e->check(e.begin(epoch)) }
+    }
+    fun submit(wire:ByteArray)=post {
+        val e=it.engine
+        if(e==null)it.pending=wire else check(e.submit(wire))
+    }
+    fun top()=post { it.engine?.top() }
+    override fun surfaceCreated(holder:SurfaceHolder) {
+        val s=holder.surface
+        post { it.window=s;it.start() }
+    }
+    override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int) {
+        val s=holder.surface
+        post { it.window=s;it.width=width;it.height=height;it.applyConfig();it.start() }
+    }
+    override fun surfaceDestroyed(holder:SurfaceHolder) {
+        cancelInput()
+        if(closed.get())return
+        val latch=CountDownLatch(1)
+        gl.post {
+            try { renderer.window=null;renderer.stopWindow() }
+            finally { latch.countDown() }
+        }
+        // Android owns the native window only until this callback returns.
+        // No worker join is done here.
+        if(!latch.await(2,TimeUnit.SECONDS))android.util.Log.e("RebornHome","EGL window release timed out")
+    }
+    fun dispatchBack()=post { it.engine?.key(4,true,0,false);it.engine?.key(4,false,0,false) }
+    private fun cancelInput(){
+        main.removeCallbacks(hold);armed=false;longFired=false;pointer=-1
+        post { it.engine?.cancelInput() }
+    }
+    override fun onFocusChanged(gainFocus:Boolean,direction:Int,previouslyFocusedRect:Rect?) {
+        super.onFocusChanged(gainFocus,direction,previouslyFocusedRect)
+        if(!gainFocus)cancelInput()
+    }
+    override fun onWindowFocusChanged(hasWindowFocus:Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if(!hasWindowFocus)cancelInput()
+    }
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        val key=when(event.keyCode){
+            KeyEvent.KEYCODE_DPAD_LEFT->0;KeyEvent.KEYCODE_DPAD_RIGHT->1
+            KeyEvent.KEYCODE_DPAD_UP->2;KeyEvent.KEYCODE_DPAD_DOWN->3
+            else->-1
+        }
+        if(key>=0){
+            val action=event.action;val repeat=event.repeatCount
+            if(action==KeyEvent.ACTION_DOWN||action==KeyEvent.ACTION_UP)
+                post { it.engine?.key(key,action==KeyEvent.ACTION_DOWN,repeat,false) }
+            return true
+        }
+        if(event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER)){
+            if(event.action==KeyEvent.ACTION_DOWN){
+                if(event.repeatCount==0){armed=true;longFired=false;main.postDelayed(hold,ViewConfiguration.getLongPressTimeout().toLong())}
+                else if(event.isLongPress&&armed&&!longFired){main.removeCallbacks(hold);longFired=true;post { it.engine?.activate(true) }}
+            }else if(event.action==KeyEvent.ACTION_UP){
+                main.removeCallbacks(hold)
+                if(armed&&!longFired&&!event.isCanceled)post { it.engine?.activate(false) }
+                armed=false;longFired=false
+            }
+            return true
+        }
+        if(event.keyCode==KeyEvent.KEYCODE_MENU){
+            if(event.action==KeyEvent.ACTION_UP)post { it.engine?.activate(true) }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+    /** The Activity's global phone recognizer must not emit duplicate events
+     * for a touch on this focused native surface. */
+    fun ownsTouch(event:MotionEvent):Boolean {
+        val rect=Rect()
+        return isShown&&hasFocus()&&getGlobalVisibleRect(rect)&&rect.contains(event.rawX.toInt(),event.rawY.toInt())
+    }
+    override fun onTouchEvent(event:MotionEvent):Boolean {
+        if(width<=0||height<=0||closed.get())return false
+        val action=event.actionMasked
+        if(action==MotionEvent.ACTION_DOWN){
+            requestFocusFromTouch()
+            parent?.requestDisallowInterceptTouchEvent(true)
+            gesture=PhoneNavigationPreferences.canIntercept(context,event);pointer=event.getPointerId(0)
+        }
+        if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL){
+            cancelInput();return true
+        }
+        val index=event.findPointerIndex(pointer)
+        if(index<0)return true
+        val kind=when(action){MotionEvent.ACTION_DOWN->0;MotionEvent.ACTION_MOVE->1;MotionEvent.ACTION_UP->2;else->return true}
+        val id=pointer.toLong();val x=(event.getX(index)/width).coerceIn(0f,1f);val y=(event.getY(index)/height).coerceIn(0f,1f)
+        val mode=gesture;val now=event.eventTime
+        post { it.engine?.touch(mode,kind,id,x,y,now) }
+        if(action==MotionEvent.ACTION_UP){pointer=-1;parent?.requestDisallowInterceptTouchEvent(false);performClick()}
+        return true
+    }
+    override fun performClick():Boolean { super.performClick();return true }
+    override fun close(){
+        if(!closed.compareAndSet(false,true))return
+        main.removeCallbacks(hold);holder.removeCallback(this);art.close()
+        gl.post { try { renderer.release() } finally { thread.quitSafely() } }
+    }
+
+    private inner class Renderer(private val artwork:NativeHomeArtwork) {
+        var engine:NativeHomeEngine?=null
+        var config=NativeEngineConfig()
+        var epoch=0L
+        var pending:ByteArray?=null
+        val actions=ArrayList<NativeAction>()
+        var running=false
+        var window:Surface?=null
+        var width=0;var height=0
+        private var display:EGLDisplay=EGL14.EGL_NO_DISPLAY
+        private var context:EGLContext=EGL14.EGL_NO_CONTEXT
+        private var eglConfig:EGLConfig?=null
+        private var buffer:EGLSurface=EGL14.EGL_NO_SURFACE
+        private var screen:EGLSurface=EGL14.EGL_NO_SURFACE
+        private var last=0L
+        private var presented=false
+        private var recoveries=0
+        private var failed=false
+        private val tick=Runnable { if(!closed.get())try{frame()}catch(t:Throwable){fail(t)} }
+        fun applyConfig(){
+            val portrait=width>0&&height>width
+            val c=if(portrait)config.copy(width=1080f,height=1080f*height/width,left=48f,right=1032f,mobile=true)
+                else config.copy(width=1920f,height=1080f,left=198f,right=1816f,mobile=false)
+            engine?.let { check(it.configure(c)) }
+        }
+        private fun initEgl(){
+            if(display!=EGL14.EGL_NO_DISPLAY)return
+            display=EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            check(display!=EGL14.EGL_NO_DISPLAY)
+            check(EGL14.eglInitialize(display,IntArray(1),0,IntArray(1),0))
+            val attrs=intArrayOf(EGL14.EGL_SURFACE_TYPE,EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_RENDERABLE_TYPE,EGL14.EGL_OPENGL_ES2_BIT,EGL14.EGL_RED_SIZE,8,EGL14.EGL_GREEN_SIZE,8,
+                EGL14.EGL_BLUE_SIZE,8,EGL14.EGL_ALPHA_SIZE,8,EGL14.EGL_NONE)
+            val choices=arrayOfNulls<EGLConfig>(1);val count=IntArray(1)
+            check(EGL14.eglChooseConfig(display,attrs,0,choices,0,1,count,0)&&count[0]>0)
+            eglConfig=checkNotNull(choices[0])
+            context=EGL14.eglCreateContext(display,eglConfig,EGL14.EGL_NO_CONTEXT,
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION,2,EGL14.EGL_NONE),0)
+            check(context!=EGL14.EGL_NO_CONTEXT)
+            buffer=EGL14.eglCreatePbufferSurface(display,eglConfig,intArrayOf(EGL14.EGL_WIDTH,1,EGL14.EGL_HEIGHT,1,EGL14.EGL_NONE),0)
+            check(buffer!=EGL14.EGL_NO_SURFACE&&EGL14.eglMakeCurrent(display,buffer,buffer,context))
+            if(engine==null){
+                engine=NativeHomeEngine(config,artwork){a->if(actions.size<128)actions.add(a)}
+                applyConfig()
+                if(epoch>0)check(engine!!.begin(epoch))
+                pending?.let { check(engine!!.submit(it));pending=null }
+            }
+            check(engine!!.attach(NativeHomeFonts.load(this@NativeHomeSurface.context),64L*1024*1024,24L*1024*1024))
+        }
+        fun start(){
+            if(!running||failed||closed.get()||width<=0||height<=0)return
+            val s=window?:return;if(!s.isValid)return
+            initEgl()
+            if(screen==EGL14.EGL_NO_SURFACE){
+                screen=EGL14.eglCreateWindowSurface(display,eglConfig,s,intArrayOf(EGL14.EGL_NONE),0)
+                check(screen!=EGL14.EGL_NO_SURFACE)
+                check(EGL14.eglMakeCurrent(display,screen,screen,context))
+                EGL14.eglSwapInterval(display,1);last=0;presented=false
+            }
+            gl.removeCallbacks(tick);gl.post(tick)
+        }
+        private fun frame(){
+            if(!running||screen==EGL14.EGL_NO_SURFACE||window?.isValid!=true||failed)return
+            val now=SystemClock.uptimeMillis()
+            val dt=if(last==0L)1f/60 else ((now-last)/1000f).coerceIn(0f,.05f);last=now
+            val ack=engine!!.frame(width,height,now,dt)
+            val emitted=actions.toList();actions.clear()
+            if(ack!=null||emitted.isNotEmpty())main.post {
+                if(!closed.get()){
+                    ack?.let { acknowledge(it.first,it.second) }
+                    emitted.forEach(onAction)
+                }
+            }
+            if(!EGL14.eglSwapBuffers(display,screen)){
+                val error=EGL14.eglGetError()
+                stopWindow()
+                if(error==EGL14.EGL_CONTEXT_LOST&&recoveries++==0){destroyEgl(false);start();return}
+                if(window?.isValid==true&&running&&recoveries++==0){start();return}
+                if(window?.isValid==true)error("EGL swap failed: $error")
+                return
+            }
+            recoveries=0
+            if(!presented){presented=true;main.post { if(!closed.get())onPresented() }}
+            gl.postDelayed(tick,1)
+        }
+        fun stopWindow(){
+            gl.removeCallbacks(tick);engine?.cancelInput();actions.clear();last=0;presented=false
+            if(screen!=EGL14.EGL_NO_SURFACE){
+                EGL14.eglMakeCurrent(display,buffer,buffer,context)
+                EGL14.eglDestroySurface(display,screen);screen=EGL14.EGL_NO_SURFACE
+            }
+        }
+        private fun destroyEgl(valid:Boolean){
+            stopWindow()
+            if(display!=EGL14.EGL_NO_DISPLAY){
+                if(!valid)EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
+                engine?.detach()
+                EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
+                if(buffer!=EGL14.EGL_NO_SURFACE)EGL14.eglDestroySurface(display,buffer)
+                if(context!=EGL14.EGL_NO_CONTEXT)EGL14.eglDestroyContext(display,context)
+                EGL14.eglTerminate(display)
+            }
+            screen=EGL14.EGL_NO_SURFACE;buffer=EGL14.EGL_NO_SURFACE;context=EGL14.EGL_NO_CONTEXT;display=EGL14.EGL_NO_DISPLAY
+        }
+        fun release(){running=false;destroyEgl(true);engine?.close();engine=null}
+        fun fail(t:Throwable){
+            if(failed)return;failed=true;running=false
+            android.util.Log.e("RebornHome","Native Home renderer failed",t)
+            try { stopWindow() } catch(_:Throwable){}
+            main.post { if(!closed.get())onFailure(t.message ?: "Native Home initialization failed") }
+        }
+    }
+}

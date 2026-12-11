@@ -37,6 +37,9 @@ internal class NativeHomeEngine(
     fun key(key: Int, down: Boolean, repeat: Int, menuTop: Boolean) =
         nativeKey(live(), key, down, repeat, menuTop)
     fun activate(longPress: Boolean) = nativeActivate(live(), longPress)
+    fun touch(mode: Boolean, event: Int, finger: Long, x: Float, y: Float, now: Long) = nativeTouch(live(), mode, event, finger, x, y, now)
+    fun cancelInput() = nativeCancelInput(live())
+    fun top() = nativeTop(live())
     fun request(kind: NativeActionKind, row: Int, col: Int) =
         nativeRequest(live(), kind.wire, row, col)
     override fun close() {
@@ -64,6 +67,9 @@ internal class NativeHomeEngine(
     private external fun nativeKey(handle: Long, key: Int, down: Boolean, repeat: Int, menuTop: Boolean): Int
     private external fun nativeActivate(handle: Long, longPress: Boolean): Boolean
     private external fun nativeRequest(handle: Long, kind: Int, row: Int, col: Int): Boolean
+    private external fun nativeTouch(handle: Long, mode: Boolean, event: Int, finger: Long, x: Float, y: Float, now: Long)
+    private external fun nativeCancelInput(handle: Long)
+    private external fun nativeTop(handle: Long)
 }
 
 internal data class NativeEngineConfig(

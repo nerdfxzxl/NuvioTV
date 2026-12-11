@@ -7,6 +7,8 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
@@ -19,11 +21,13 @@ internal class NativeHomeArtwork(
     private val resolve: (Long,Long,String)->String?
 ) {
     private val app=context.applicationContext
+    private val job=SupervisorJob()
+    fun close(){job.cancel()}
     fun decode(epoch: Long,revision: Long,key: String,limit: Int): ByteArray? {
         val url=resolve(epoch,revision,key)?:return null
         if(limit !in 1..1920)return null
         return try {
-            runBlocking(Dispatchers.IO) {
+            runBlocking(Dispatchers.IO + job) {
                 withTimeoutOrNull(15000L) {
                     val result=SingletonImageLoader.get(app).execute(
                         ImageRequest.Builder(app).data(url).size(limit,limit).allowHardware(false).build())

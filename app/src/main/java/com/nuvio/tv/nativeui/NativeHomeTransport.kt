@@ -8,9 +8,14 @@ import java.security.MessageDigest
 internal const val MAX_NATIVE_ROWS = 248
 internal const val MAX_NATIVE_ITEMS = 10000
 internal const val MAX_NATIVE_WIRE = 16 * 1024 * 1024
-internal fun opaque(value: String): String =
-    MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it.toInt() and 255) }
+internal fun opaque(value: String): String {
+    val hash = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+    val hex = "0123456789abcdef"
+    return String(CharArray(64) { i ->
+        val byte = hash[i / 2].toInt() and 255
+        hex[if (i % 2 == 0) byte ushr 4 else byte and 15]
+    })
+}
 internal fun validToken(value: String) = value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
 
 internal data class NativeStyle(val selected: Int = 0, val sizes: List<Int> = List(20) { 1000 }) {
@@ -40,7 +45,7 @@ internal class NativeArtworkTokens(private val epoch: Long) {
 }
 internal enum class NativeRowKind { CATALOG, CONTINUE, UPCOMING, FOLDER, LOADING }
 internal enum class NativeActionKind(val wire: Int) {
-    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9)
+    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11)
 }
 internal data class NativeAction(val epoch: Long, val revision: Long, val kind: NativeActionKind, val row: Int, val col: Int)
 internal data class NativeCard<T>(
@@ -137,8 +142,17 @@ internal class NativeSnapshotOwner<T,R> {
         active=p;pending=null;return true
     }
     @Synchronized fun resolve(a: NativeAction) = active?.resolve(a)
+    @Synchronized fun activeRow(a: NativeAction): NativeRow<T,R>? {
+        val s=active ?: return null
+        return if(s.epoch==a.epoch && s.revision==a.revision) s.rows.getOrNull(a.row) else null
+    }
+    @Synchronized fun accepts(a: NativeAction): Boolean = active?.let { it.epoch==a.epoch && it.revision==a.revision }==true
     @Synchronized fun artwork(e: Long,r: Long,key: String): String? {
-        val p=listOfNotNull(active,pending).firstOrNull { it.epoch==e && it.revision==r } ?: return null
-        return p.artwork.resolve(key)
+        if (e != epoch) return null
+        // Artwork tokens are stable inside an epoch. A worker may finish after
+        // a newer catalogue revision was acknowledged, but never across profiles.
+        return listOfNotNull(active,pending).firstNotNullOfOrNull { s ->
+            if(s.epoch==e && s.revision>=r) s.artwork.resolve(key) else null
+        }
     }
 }

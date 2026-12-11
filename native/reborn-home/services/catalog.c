@@ -110,7 +110,7 @@ int rh_catalog_prepare(RhServiceCatalog *c,const RhRenderConfig *cfg){
     c->home=(RhHomeSnapshot){c->home_rows,c->count,cfg->geometry.hero_enabled&&c->hero_count>0,c->revision};return 1;
 }
 int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServiceAction *out){
-    if(!c||!out||kind<RH_ACTION_OPEN||kind>RH_ACTION_SEE_ALL)return 0;
+    if(!c||!out||kind<RH_ACTION_OPEN||kind>RH_ACTION_STYLE)return 0;
     if(kind==RH_ACTION_HERO){if(row!=-1||col<0||col>=c->hero_count)return 0;}
     else {
         if(row<0||row>=c->count)return 0;
@@ -122,6 +122,7 @@ int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServi
         else if(col<0||col>=r->count)return 0;
         else if(kind==RH_ACTION_FOLDER&&r->kind!=RH_ROW_FOLDER)return 0;
         else if(kind==RH_ACTION_CONTINUE&&r->kind!=RH_ROW_CONTINUE&&r->kind!=RH_ROW_UPCOMING)return 0;
+        else if(kind==RH_ACTION_STYLE&&r->kind!=RH_ROW_CATALOG&&r->kind!=RH_ROW_FOLDER)return 0;
     }
     *out=(RhServiceAction){c->epoch,c->revision,kind,row,col};return 1;
 }

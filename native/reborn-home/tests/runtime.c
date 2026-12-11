@@ -1,4 +1,5 @@
 #include "runtime/runtime.h"
+#include "gesture.h"
 #include <EGL/egl.h>
 #include <SDL.h>
 #include <assert.h>
@@ -47,12 +48,18 @@ int main(int argc,char **argv){
         green=p[1]>p[0]+20;SDL_Delay(1);
     }
     assert(green&&atomic_load(&decoded)>0&&frame.draws>0&&frame.revision==0);
-    assert(rh_runtime_activate(r,0)&&actions==1&&last.kind==RH_ACTION_HERO&&last.epoch==7&&last.revision==1);
+    int before=actions;
+    assert(rh_runtime_activate(r,0)&&actions==before+1&&last.kind==RH_ACTION_HERO&&last.epoch==7&&last.revision==1);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_CONTINUE);
     assert(rh_runtime_request(r,RH_ACTION_LOAD,2,-1)&&last.kind==RH_ACTION_LOAD);
     assert(!rh_runtime_request(r,RH_ACTION_OPEN,2,0));
     assert(rh_runtime_frame(r,320,180,20000,.016f,&frame)&&frame.draws>0);
+    before=actions;
+    rh_runtime_touch(r,1,RH_TOUCH_DOWN,1,.5f,.5f,20001);
+    rh_runtime_cancel_input(r);
+    rh_runtime_touch(r,1,RH_TOUCH_UP,1,.5f,.5f,20050);
+    assert(actions==before);
     /* Lose the original context and create an unrelated context before detaching.
      * Old object names may overlap; abandoning must not delete new context GL names. */
     assert(eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));

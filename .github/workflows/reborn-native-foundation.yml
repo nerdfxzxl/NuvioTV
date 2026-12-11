@@ -2,7 +2,7 @@ name: Reborn Native Home Foundation
 on:
   push:
     branches: [feature/reborn-native-home-replacement]
-    paths: ["native/reborn-home/**", "app/src/main/java/com/nuvio/tv/nativeui/**", "app/src/test/java/com/nuvio/tv/nativeui/**", "app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt", ".github/workflows/reborn-native-foundation.yml"]
+    paths: ["native/reborn-home/**", "app/src/main/java/com/nuvio/tv/nativeui/**", "app/src/test/java/com/nuvio/tv/nativeui/**", "app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt", "app/src/main/java/com/nuvio/tv/MainActivity.kt", "app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt", "app/build.gradle.kts", "tools/reborn/**", ".github/workflows/reborn-native-foundation.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,13 +18,14 @@ jobs:
           fetch-depth: 0
       - name: Protect existing verified player and application wiring
         run: |
-          git diff --exit-code 4b8b12bac4e4adeb972c242ad8cf4ea68e3d796e -- app native/usenet DV7 ':!app/src/main/java/com/nuvio/tv/nativeui/**' ':!app/src/test/java/com/nuvio/tv/nativeui/**' ':!app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt'
+          git diff --exit-code 4b8b12bac4e4adeb972c242ad8cf4ea68e3d796e -- app native/usenet DV7 ':!app/src/main/java/com/nuvio/tv/nativeui/**' ':!app/src/test/java/com/nuvio/tv/nativeui/**' ':!app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt' ':!app/src/main/java/com/nuvio/tv/MainActivity.kt' ':!app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt' ':!app/build.gradle.kts'
           git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player DV7
       - name: Install offscreen GLES test dependencies
         run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri libsdl2-dev libsdl2-ttf-dev fonts-dejavu-core
       - name: Verify upstream source provenance and compile host tests
         run: |
           python3 native/reborn-home/check-provenance.py
+          python3 tools/reborn/check-native-home.py
           kotlinc app/src/main/java/com/nuvio/tv/nativeui/NativeHomeTransport.kt native/reborn-home/tests/catalog_fixture.kt -include-runtime -d /tmp/reborn-catalog.jar
           java -jar /tmp/reborn-catalog.jar /tmp/reborn-catalog.bin
           cmake -S native/reborn-home -B /tmp/reborn-home-host -DCMAKE_BUILD_TYPE=Debug -DRH_CATALOG_FIXTURE=/tmp/reborn-catalog.bin
@@ -33,31 +34,21 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
-      - name: Compile isolated native foundation for TV ARM32 and phone ARM64
+      - name: Build and stage independent native Home library for all shipped ABIs
         run: |
           sdkmanager --install "ndk;29.0.14206865" "cmake;3.22.1"
-          mkdir -p /tmp/reborn-sdl
-          curl -fLsS --retry 3 https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz | tar xz -C /tmp/reborn-sdl
-          curl -fLsS --retry 3 https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.22.0/SDL2_ttf-2.22.0.tar.gz | tar xz -C /tmp/reborn-sdl
-          for abi in armeabi-v7a arm64-v8a; do
-            "$ANDROID_HOME/cmake/3.22.1/bin/cmake" -S native/reborn-home -B "/tmp/reborn-home-$abi" -G Ninja \
-              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/29.0.14206865/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
-              -DRH_SDL_INCLUDE=/tmp/reborn-sdl/SDL2-2.30.9/include -DRH_TTF_INCLUDE=/tmp/reborn-sdl/SDL2_ttf-2.22.0
-            "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build "/tmp/reborn-home-$abi" --parallel 2
-            test -s "/tmp/reborn-home-$abi/libreborn_home_foundation.a"
-            test -s "/tmp/reborn-home-$abi/libreborn_home_graphics.a"
-            test -s "/tmp/reborn-home-$abi/libreborn_home_cache.a"
-            test -s "/tmp/reborn-home-$abi/libreborn_home_services.a"
-            test -s "/tmp/reborn-home-$abi/libreborn_home.so"
-            "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only "/tmp/reborn-home-$abi/libreborn_home.so" > "/tmp/reborn-exports-$abi.txt"
-            for method in Create Configure Attach Detach Destroy Begin Submit Frame Key Activate Request; do
-              grep -q "Java_com_nuvio_tv_nativeui_NativeHomeEngine_native$method$" "/tmp/reborn-exports-$abi.txt"
-            done
-          done
+          bash tools/reborn/prepare-native-home.sh armeabi-v7a arm64-v8a x86 x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reborn-native-home-source-libs
+          path: app/build/generated/reborn-home/
+          if-no-files-found: error
+          retention-days: 2
+
 
   application-source:
-    name: Verify service adapters against actual Android application source
+    name: Verify single native Home against actual Android application source
+    needs: source
     runs-on: ubuntu-latest
 
     steps:
@@ -130,7 +121,7 @@ jobs:
       - name: Guard verified player and native source
         run: |
           git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player native/usenet DV7
-          git show 8450cbef86c882748dfa052fffb9227aa02a0800:app/build.gradle.kts | sed 's/applicationId = "com.nuvio.tv"/applicationId = "com.nuvio.reborn"/' | diff -u - app/build.gradle.kts
+          python3 tools/reborn/check-native-home.py
           git diff --name-only 8450cbef86c882748dfa052fffb9227aa02a0800
       - name: Verify Usenet Android sidecars
         run: |
@@ -138,5 +129,17 @@ jobs:
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
 
-      - name: Compile and test actual Home service adapters (no APK)
-        run: ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.nativeui.*' --stacktrace
+      - uses: actions/download-artifact@v4
+        with:
+          name: reborn-native-home-source-libs
+          path: app/build/generated/reborn-home
+      - name: Compile and test actual Home source and merge native assets (no APK)
+        run: |
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            test -s "app/build/generated/reborn-home/jniLibs/$abi/libreborn_home.so"
+          done
+          ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.nativeui.*' :app:mergeFullReleaseNativeLibs :app:mergeFullReleaseAssets --stacktrace
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            find app/build/intermediates/merged_native_libs -path "*/$abi/libreborn_home.so" -print -quit | grep -q libreborn_home.so
+          done
+          find app/build/intermediates/assets -name InterDisplay-Regular.ttf -print -quit | grep -q InterDisplay-Regular.ttf

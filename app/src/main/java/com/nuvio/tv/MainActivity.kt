@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import com.nuvio.tv.ui.util.PhoneDpadGestureController
 import com.nuvio.tv.ui.util.phoneTap
 import com.nuvio.tv.ui.util.PhoneNavigationPreferences
+import com.nuvio.tv.nativeui.NativeHomeSurface
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -245,6 +246,7 @@ import kotlinx.coroutines.launch
 val LocalSidebarExpanded = compositionLocalOf { false }
 val LocalRootContentInset = compositionLocalOf { 0.dp }
 val LocalContentFocusRequester = compositionLocalOf { FocusRequester.Default }
+internal val LocalOpenHomeSidebar = compositionLocalOf<() -> Unit> { {} }
 
 data class SplashBackground(
     val profileColorHex: String? = null,
@@ -1499,6 +1501,7 @@ open class MainActivity : ComponentActivity() {
             val imeVisible = ViewCompat.getRootWindowInsets(window.decorView)
                 ?.isVisible(WindowInsetsCompat.Type.ime()) == true
             interceptPhoneGesture = !imeVisible && currentFocus !is EditText &&
+                (currentFocus as? NativeHomeSurface)?.ownsTouch(event) != true &&
                 PhoneNavigationPreferences.canIntercept(this, event)
             if (!interceptPhoneGesture) phoneDpadGestures.cancel()
             else onUserInteraction()
@@ -1915,6 +1918,12 @@ private fun LegacySidebarScaffold(
         ) {
             CompositionLocalProvider(
                 LocalSidebarExpanded provides (drawerState.currentValue == DrawerValue.Open),
+                LocalOpenHomeSidebar provides {
+                    if (showSidebar && drawerState.currentValue == DrawerValue.Closed) {
+                        pendingSidebarFocusRequest = true
+                        drawerState.setValue(DrawerValue.Open)
+                    }
+                },
                 LocalRootContentInset provides (if (currentRoute == Screen.Home.route) 0.dp else rootContentInset),
                 LocalContentFocusRequester provides contentFocusRequester
             ) {
@@ -2321,6 +2330,13 @@ private fun ModernSidebarScaffold(
         ) {
             CompositionLocalProvider(
                 LocalSidebarExpanded provides isSidebarExpanded,
+                LocalOpenHomeSidebar provides {
+                    if (showSidebar && !isSidebarExpanded) {
+                        isSidebarExpanded = true
+                        sidebarCollapsePending = false
+                        pendingSidebarFocusRequest = true
+                    }
+                },
                 LocalContentFocusRequester provides contentFocusRequester
             ) {
                 NuvioNavHost(

@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.home
 
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.nativeui.NativeHomeRoute
 
 import androidx.activity.compose.ReportDrawnWhen
 import android.util.Log
@@ -324,18 +325,16 @@ fun HomeScreen(
 
             else -> {
                 if (homeStableGateReleased) {
-                    ClassicHomeRoute(
+                    NativeHomeRoute(
                         viewModel = viewModel,
                         uiState = uiState,
-                        posterCardStyle = posterCardStyle,
-                        onNavigateToDetail = onNavigateToDetailStable,
-                        onContinueWatchingClick = onContinueWatchingClickStable,
+                        onNavigateToDetail = onNavigateToDetail,
+                        onContinueWatchingClick = onContinueWatchingClick,
                         onContinueWatchingStartFromBeginning = onContinueWatchingStartFromBeginningStable,
                         onContinueWatchingPlayManually = onContinueWatchingPlayManuallyStable,
                         showContinueWatchingManualPlayOption = effectiveAutoplayEnabled,
                         onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAllStable,
                         onNavigateToFolderDetail = onNavigateToFolderDetailStable,
-                        isCatalogItemWatched = isCatalogItemWatched,
                         onCatalogItemLongPress = onCatalogItemLongPress
                     )
                 }
@@ -442,65 +441,6 @@ fun HomeScreen(
             onDismiss = viewModel::cancelPosterListPickerRemoval
         )
     }
-}
-
-@Composable
-private fun ClassicHomeRoute(
-    viewModel: HomeViewModel,
-    uiState: HomeUiState,
-    posterCardStyle: PosterCardStyle,
-    onNavigateToDetail: (String, String, String) -> Unit,
-    onContinueWatchingClick: (ContinueWatchingItem) -> Unit,
-    onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit,
-    onContinueWatchingPlayManually: (ContinueWatchingItem) -> Unit,
-    showContinueWatchingManualPlayOption: Boolean,
-    onNavigateToCatalogSeeAll: (String, String, String) -> Unit,
-    onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
-    isCatalogItemWatched: (MetaPreview) -> Boolean,
-    onCatalogItemLongPress: (MetaPreview, String) -> Unit
-) {
-    val focusState by viewModel.focusState.collectAsStateWithLifecycle()
-    val scrollToTopTrigger by viewModel.scrollToTopTrigger.collectAsStateWithLifecycle()
-    ClassicHomeContent(
-        uiState = uiState,
-        posterCardStyle = posterCardStyle,
-        focusState = focusState,
-        scrollToTopTrigger = scrollToTopTrigger,
-        trailerPreviewUrls = viewModel.trailerPreviewUrls,
-        trailerPreviewAudioUrls = viewModel.trailerPreviewAudioUrls,
-        onNavigateToDetail = onNavigateToDetail,
-        onContinueWatchingClick = onContinueWatchingClick,
-        onContinueWatchingStartFromBeginning = onContinueWatchingStartFromBeginning,
-        onContinueWatchingPlayManually = onContinueWatchingPlayManually,
-        showContinueWatchingManualPlayOption = showContinueWatchingManualPlayOption,
-        onNavigateToCatalogSeeAll = onNavigateToCatalogSeeAll,
-        onNavigateToFolderDetail = onNavigateToFolderDetail,
-        onMarkContinueWatchingWatched = remember(viewModel) {
-            { item -> viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item)) }
-        },
-        onRemoveContinueWatching = { contentId, season, episode, isNextUp ->
-            viewModel.onEvent(HomeEvent.OnRemoveContinueWatching(contentId, season, episode, isNextUp))
-        },
-        isCatalogItemWatched = isCatalogItemWatched,
-        onCatalogItemLongPress = onCatalogItemLongPress,
-        onRequestTrailerPreview = { item ->
-            viewModel.requestTrailerPreview(item)
-        },
-        onItemFocus = { item ->
-            viewModel.onItemFocus(item)
-        },
-        onSaveFocusState = { vi, vo, rk, ikm, m, ma, ri, ii ->
-            viewModel.saveFocusState(vi, vo, rk, ikm, m, ma, ri, ii)
-            // Authoritative: this is the row that actually held focus when Home went away.
-            viewModel.setLiveFocusedRowKey(rk)
-        },
-        onFocusedRowKeyChanged = remember(viewModel) {
-            { key: String? -> viewModel.setLiveFocusedRowKey(key) }
-        },
-        onRequestLazyCatalogLoad = remember(viewModel) {
-            { catalogKey: String -> viewModel.requestLazyCatalogLoad(catalogKey) }
-        }
-    )
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
