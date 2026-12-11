@@ -1,0 +1,30 @@
+package com.nuvio.tv.nativeui
+import java.io.File
+
+fun main(args: Array<String>) {
+    val epoch=7L;val art=NativeArtworkTokens(epoch)
+    val token=art.register("https://example.invalid/private?token=TEST_SECRET")
+    val a=NativeCard(opaque("A"),"movie","First","detail-A",poster=token)
+    val b=NativeCard(opaque("B"),"series","Second","detail-B",poster=token,season=1,episode=2)
+    val row=NativeRow(opaque("catalog"),"Trending","trending",NativeRowKind.CATALOG,"catalog-target",listOf(a,b,a,b,a),viewAll=true)
+    val cw=NativeRow("continue_watching","Continue Watching","",NativeRowKind.CONTINUE,"history",listOf(b))
+    val loading=NativeRow<String,String>(opaque("loading"),"Loading","",NativeRowKind.LOADING,"lazy",emptyList())
+    val folder=NativeRow(opaque("folder"),"Folders","",NativeRowKind.FOLDER,"folder-row",listOf(a),shape=1)
+    val snapshot=NativeSnapshot(epoch,1,listOf(cw,row,loading,folder),listOf(a),art)
+    val wire=snapshot.encode()
+    check(!wire.toString(Charsets.UTF_8).contains("TEST_SECRET"))
+    val owner=NativeSnapshotOwner<String,String>();owner.begin(epoch)
+    check(owner.offer(snapshot));check(owner.resolve(NativeAction(epoch,1,NativeActionKind.OPEN,1,0))==null)
+    check(owner.acknowledge(epoch,1))
+    check(owner.resolve(NativeAction(epoch,1,NativeActionKind.OPEN,1,1))==NativeResolved.Card("detail-B"))
+    check(owner.resolve(NativeAction(epoch,1,NativeActionKind.SEE_ALL,1,5))==NativeResolved.Row("catalog-target"))
+    check(owner.resolve(NativeAction(epoch,1,NativeActionKind.LOAD,2,-1))==NativeResolved.Row("lazy"))
+    check(owner.resolve(NativeAction(epoch,1,NativeActionKind.HERO,-1,0))==NativeResolved.Card("detail-A"))
+    check(owner.artwork(epoch,1,token)?.contains("TEST_SECRET")==true)
+    owner.begin(8)
+    check(owner.resolve(NativeAction(epoch,1,NativeActionKind.OPEN,1,0))==null)
+    check(owner.artwork(epoch,1,token)==null)
+    check(NativeStyle.decode(NativeStyle(19,List(20){1000+it}).encode()).size==1019)
+    File(args[0]).writeBytes(wire)
+    println("PASS Kotlin wire, target resolution, artwork and profile isolation")
+}

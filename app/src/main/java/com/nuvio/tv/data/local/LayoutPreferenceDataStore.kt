@@ -68,6 +68,27 @@ class LayoutPreferenceDataStore @Inject constructor(
     private fun store(profileId: Int = profileManager.activeProfileId.value) =
         factory.get(profileId, FEATURE)
 
+    // Native Dynamic row preferences belong to the same profile layout store.
+    // Capture the profile ID at the UI boundary; never write into a newly switched profile.
+    internal fun nativeRowStyles(profileId: Int): Flow<Map<String, String>> =
+        store(profileId).data.map { prefs ->
+            prefs.asMap().entries.mapNotNull { (key, value) ->
+                if (key.name.startsWith("reborn_native_row_") && value is String)
+                    key.name.removePrefix("reborn_native_row_") to value else null
+            }.toMap()
+        }
+
+    internal suspend fun setNativeRowStyle(profileId: Int, rowKey: String, encoded: String): Boolean {
+        if (profileManager.activeProfileId.value != profileId ||
+            !(rowKey == "continue_watching" || rowKey == "upcoming_section" ||
+                (rowKey.length == 64 && rowKey.all { it in '0'..'9' || it in 'a'..'f' }))) return false
+        if (encoded.length > 140) return false
+        store(profileId).edit { prefs ->
+            prefs[stringPreferencesKey("reborn_native_row_" + rowKey)] = encoded
+        }
+        return true
+    }
+
     private val gson = Gson()
 
     private val layoutKey = stringPreferencesKey("selected_layout")

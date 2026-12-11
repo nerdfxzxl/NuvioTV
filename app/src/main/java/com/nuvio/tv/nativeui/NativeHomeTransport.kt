@@ -1,0 +1,144 @@
+package com.nuvio.tv.nativeui
+
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.security.MessageDigest
+
+// Wire version RBH2. Native receives only presentation data and opaque tokens.
+internal const val MAX_NATIVE_ROWS = 248
+internal const val MAX_NATIVE_ITEMS = 10000
+internal const val MAX_NATIVE_WIRE = 16 * 1024 * 1024
+internal fun opaque(value: String): String =
+    MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it.toInt() and 255) }
+internal fun validToken(value: String) = value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
+
+internal data class NativeStyle(val selected: Int = 0, val sizes: List<Int> = List(20) { 1000 }) {
+    init { require(selected in 0..19 && sizes.size == 20 && sizes.all { it in 500..2500 }) }
+    val size: Int get() = sizes[selected]
+    fun encode() = (listOf(selected) + sizes).joinToString("|")
+    companion object {
+        fun decode(raw: String?): NativeStyle {
+            val values = raw?.split('|')?.mapNotNull { it.toIntOrNull() } ?: return NativeStyle()
+            return if (values.size == 21 && values[0] in 0..19 && values.drop(1).all { it in 500..2500 })
+                NativeStyle(values[0], values.drop(1)) else NativeStyle()
+        }
+    }
+}
+
+internal class NativeArtworkTokens(private val epoch: Long) {
+    private val urls = LinkedHashMap<String, String>()
+    fun register(url: String?): String {
+        if (url.isNullOrBlank() || url.length > 16384 ||
+            !(url.startsWith("https://", true) || url.startsWith("http://", true))) return ""
+        val key = opaque("$epoch:$url")
+        if (urls.size >= 30018 && key !in urls) return ""
+        urls[key] = url
+        return key
+    }
+    fun resolve(key: String): String? = if (validToken(key)) urls[key] else null
+}
+internal enum class NativeRowKind { CATALOG, CONTINUE, UPCOMING, FOLDER, LOADING }
+internal enum class NativeActionKind(val wire: Int) {
+    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9)
+}
+internal data class NativeAction(val epoch: Long, val revision: Long, val kind: NativeActionKind, val row: Int, val col: Int)
+internal data class NativeCard<T>(
+    val id: String, val type: String, val title: String, val target: T,
+    val poster: String = "", val backdrop: String = "", val logo: String = "",
+    val meta: String = "", val synopsis: String = "", val progress: Int = 0,
+    val season: Int = 0, val episode: Int = 0
+)
+internal data class NativeRow<T, R>(
+    val key: String, val title: String, val catalogId: String, val kind: NativeRowKind,
+    val target: R, val cards: List<NativeCard<T>>, val style: NativeStyle = NativeStyle(),
+    val shape: Int = 0, val viewAll: Boolean = false
+)
+internal sealed interface NativeResolved<out T, out R> {
+    data class Card<T>(val target: T) : NativeResolved<T, Nothing>
+    data class Row<R>(val target: R) : NativeResolved<Nothing, R>
+}
+internal class NativeSnapshot<T,R>(
+    val epoch: Long, val revision: Long, rows: List<NativeRow<T,R>>,
+    heroes: List<NativeCard<T>>, val artwork: NativeArtworkTokens
+) {
+    val rows = rows.map { it.copy(cards = it.cards.toList(), style = it.style.copy(sizes = it.style.sizes.toList())) }
+    val heroes = heroes.toList()
+    init {
+        require(epoch > 0 && revision > 0 && this.rows.size <= MAX_NATIVE_ROWS && heroes.size <= 6)
+        require(this.rows.sumOf { it.cards.size } <= MAX_NATIVE_ITEMS)
+        require(this.rows.map { it.key }.distinct().size == this.rows.size)
+    }
+    fun resolve(a: NativeAction): NativeResolved<T,R>? {
+        if (a.epoch != epoch || a.revision != revision) return null
+        if (a.kind == NativeActionKind.HERO)
+            return if (a.row == -1) heroes.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
+        val row = rows.getOrNull(a.row) ?: return null
+        return when (a.kind) {
+            NativeActionKind.LOAD -> if (row.kind == NativeRowKind.LOADING && a.col == -1) NativeResolved.Row(row.target) else null
+            NativeActionKind.MORE -> if (row.kind == NativeRowKind.CATALOG && a.col == -1) NativeResolved.Row(row.target) else null
+            NativeActionKind.SEE_ALL -> if (row.viewAll && a.col == row.cards.size) NativeResolved.Row(row.target) else null
+            NativeActionKind.FOLDER -> if (row.kind == NativeRowKind.FOLDER) row.cards.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
+            NativeActionKind.CONTINUE -> if (row.kind in listOf(NativeRowKind.CONTINUE,NativeRowKind.UPCOMING)) row.cards.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
+            else -> row.cards.getOrNull(a.col)?.let { NativeResolved.Card(it.target) }
+        }
+    }
+    fun encode(): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeInt(0x52424832)
+            out.writeLong(epoch);out.writeLong(revision)
+            out.writeInt(rows.size);out.writeInt(rows.sumOf { it.cards.size });out.writeInt(heroes.size)
+            fun card(c: NativeCard<T>) {
+                require(validToken(c.id) && c.type.isNotBlank())
+                out.field(c.id,64);out.field(c.type,64);out.field(c.title,512)
+                for (key in listOf(c.poster,c.backdrop,c.logo)) {
+                    require(key.isEmpty() || validToken(key));out.field(key,64)
+                }
+                out.field(c.meta,512);out.field(c.synopsis,2048)
+                out.writeInt(c.progress.coerceIn(0,100));out.writeInt(c.season.coerceIn(0,100000));out.writeInt(c.episode.coerceIn(0,100000))
+                require(bytes.size() <= MAX_NATIVE_WIRE)
+            }
+            rows.forEach { row ->
+                require(validToken(row.key) || row.key == "continue_watching" || row.key == "upcoming_section")
+                out.field(row.key,64);out.field(row.title,512);out.field(row.catalogId,128)
+                out.writeInt(row.kind.ordinal);out.writeInt(row.style.selected);out.writeInt(row.style.size)
+                out.writeInt(row.shape);out.writeInt(if(row.viewAll) 1 else 0);out.writeInt(row.cards.size)
+                row.cards.forEach(::card)
+            }
+            heroes.forEach(::card)
+        }
+        return bytes.toByteArray().also { require(it.size <= MAX_NATIVE_WIRE) }
+    }
+}
+private fun DataOutputStream.field(value: String, max: Int) {
+    val b = value.replace('\u0000','\uFFFD').toByteArray(Charsets.UTF_8)
+    var n = minOf(b.size,max)
+    if(n<b.size) while(n>0 && (b[n].toInt() and 0xc0)==0x80) n--
+    writeInt(n);write(b,0,n)
+}
+
+/** One pending plus one acknowledged snapshot. Native never resolves actions
+ * against a newer unpublished revision. Switching profile immediately revokes both. */
+internal class NativeSnapshotOwner<T,R> {
+    private var epoch = 0L
+    private var active: NativeSnapshot<T,R>? = null
+    private var pending: NativeSnapshot<T,R>? = null
+    @Synchronized fun begin(next: Long) {
+        require(next > epoch);epoch = next;active = null;pending = null
+    }
+    @Synchronized fun offer(s: NativeSnapshot<T,R>): Boolean {
+        if(s.epoch!=epoch || s.revision<=maxOf(active?.revision?:0L,pending?.revision?:0L)) return false
+        pending=s;return true
+    }
+    @Synchronized fun acknowledge(e: Long,r: Long): Boolean {
+        val p=pending ?: return false
+        if(e!=epoch || p.revision!=r) return false
+        active=p;pending=null;return true
+    }
+    @Synchronized fun resolve(a: NativeAction) = active?.resolve(a)
+    @Synchronized fun artwork(e: Long,r: Long,key: String): String? {
+        val p=listOfNotNull(active,pending).firstOrNull { it.epoch==e && it.revision==r } ?: return null
+        return p.artwork.resolve(key)
+    }
+}
