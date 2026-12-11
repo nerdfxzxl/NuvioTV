@@ -6,10 +6,12 @@ typedef struct {
     GLuint program;
     GLint rect,screen,sub,rotation,margin,height,aspect,tex,tex_aspect,color,focus,par,radius,
         border,reflex,cover,dither,light,background,veil,weight;
+    GLint glass_v0,glass_v1,glass_uv,glass_top,glass_bottom,glass_rim,glass_rim_light,glass_edge,glass_direction,glass_spec,glass_density,glass_sample,glass_noise,glass_noise_scale,glass_capture;
 } RhGlProgram;
 typedef struct {
     RhGlProgram modes[GFX_NMODOS];
-    GLuint vertex,vbo,texture;
+    GLuint vertex,vbo,texture,glass_scene,glass_noise;
+    int glass_w,glass_h;
     int mode,blend,width,height;
     float logical_w,logical_h;
     unsigned draws,program_changes,texture_binds;
@@ -19,6 +21,7 @@ typedef struct {
     GLuint texture;
     float x,y,w,h,radius,texture_aspect,color[4],focus,par[2],border,reflex,cover,dither,light,background[3];
     int opaque;
+    int glass_bar;float glass_tint,glass_capture[4];
 } RhGlDraw;
 /* Current context owned by the caller. Destroy before context teardown.
  * This primitive backend supports the modes listed by rh_gl_supported;
@@ -32,4 +35,7 @@ void rh_gl_unclip(void);
 /* Upload/delete outside the drawing backend invalidates the cached binding. */
 void rh_gl_forget_texture(RhGles *g);
 int rh_gl_draw(RhGles *g,const RhGlDraw *d);
+/* Capture only the visible panel plus its blur/refraction margin. The original
+ * glass shader samples the captured framebuffer, never a poster stand-in. */
+int rh_gl_glass(RhGles *g,float x,float y,float w,float h,float radius,float tint,float alpha,int bar,int frost);
 #endif

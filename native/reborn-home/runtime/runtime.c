@@ -312,7 +312,8 @@ static void card_sink(void *user,const RhRenderCard *card){
             RhCardRect island=rh_ficha_island(q);
             float a=alpha*(.06f+.94f*card->focus);
             if(island.w>68&&island.h>44){
-                solid(r,island,NV_FICHA_RAIO,.14f,a);
+                if(!rh_gl_glass(&r->gl,island.x,island.y,island.w,island.h,NV_FICHA_RAIO,.60f,a,0,card->focused))
+                    solid(r,island,NV_FICHA_RAIO,.14f,a);
                 float tx=island.x+34,tw=island.w-68,y=island.y+22;
                 label(r,s->title,TXT_ILHA_NOME,tx,y,tw,a);
                 y+=40;
@@ -411,9 +412,15 @@ static void clock_draw(RhRuntime *r){
     if(!localtime_r(&now,&tm)||!strftime(value,sizeof value,"%H:%M",&tm))return;
     RhTextLine line=rh_text_line(r->text,TXT_PG_RELOGIO,value,1,0xffffff);
     if(!line.tex)return;
-    float x=g->content_right-line.w-40;
-    solid(r,(RhCardRect){x-18,12,line.w+36,line.h+16},24,.10f,.88f);
-    (void)rh_text_draw(r->text,line,x,20,1);
+    float w=fmaxf(NV_ILHA_REP_W,line.w+48),h=NV_ILHA_H;
+    RhCardRect q={g->width-NV_ILHA_MARGEM_D-w,NV_ILHA_Y,w,h};
+    if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,h*.5f,.62f,1,1,1))
+        solid(r,q,h*.5f,.10f,.88f);
+    if(r->clock_focus){
+        RhGlDraw ring=draw(q,GFX_ANEL,1,h*.5f);ring.par[0]=2/h;(void)rh_gl_draw(&r->gl,&ring);
+    }
+    (void)rh_text_draw(r->text,line,q.x+(w-line.w)*.5f,q.y+(h-line.h)*.5f,1);
+    if(r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-3;r->hits[k].col=0;}
 }
 static void gesture_emit(void *user,RhKey key,int down,int repeat);
 static int hit(RhRuntime *r,float x,float y,int *row,int *col){
@@ -431,7 +438,8 @@ static int pointer_activate(RhRuntime *r,int held){
     int row,col;
     if(!r->active||r->pointer_revision!=r->active->revision||!r->pointer_target||
        !hit(r,r->pointer_last_x,r->pointer_last_y,&row,&col)||row!=r->pointer_row||col!=r->pointer_col)return 0;
-    rh_render_touch_select(&r->session,row,col);
+    if(row==-3){r->clock_focus=1;return rh_runtime_activate(r,held);}
+    r->clock_focus=0;rh_render_touch_select(&r->session,row,col);
     return rh_runtime_activate(r,held);
 }
 static void pointer_tick(RhRuntime *r,uint32_t now){
@@ -493,8 +501,13 @@ RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int m
     if(!r||!r->active||key<RH_NAV_LEFT||key>RH_NAV_BACK)return RH_HOME_NONE;
     if(!down){rh_render_release(&r->session,key);return RH_HOME_NONE;}
     r->pointer_inertia=0;r->pointer_down=0;
+    if(r->clock_focus){
+        if(key==RH_NAV_DOWN||key==RH_NAV_BACK){r->clock_focus=0;return RH_HOME_MOVED;}
+        if(key==RH_NAV_LEFT||key==RH_NAV_RIGHT||key==RH_NAV_UP)return RH_HOME_NONE;
+    }
     RhHomeAction a=rh_render_key(&r->session,key,repeat,menu_top);
-    if(a==RH_HOME_MENU||a==RH_HOME_CLOCK||a==RH_HOME_BACK_AT_ROOT){
+    if(a==RH_HOME_CLOCK){r->clock_focus=1;return a;}
+    if(a==RH_HOME_MENU||a==RH_HOME_BACK_AT_ROOT){
         RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,(int)a};
         if(r->cb.action)r->cb.action(r->cb.user,&cmd);
     }
@@ -510,6 +523,12 @@ int rh_runtime_request(RhRuntime *r,int kind,int row,int col){
 }
 int rh_runtime_activate(RhRuntime *r,int long_press){
     if(!r||!r->active)return 0;
+    if(r->clock_focus){
+        if(long_press)return 0;
+        RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,RH_HOME_CLOCK};
+        if(r->cb.action){r->cb.action(r->cb.user,&cmd);r->clock_focus=0;return 1;}
+        return 0;
+    }
     RhHomeSession *h=&r->session.home;
     if(h->hero_focus)return long_press?0:rh_runtime_request(r,RH_ACTION_HERO,-1,r->hero);
     int row=h->focus.fileira,col=h->focus.coluna;

@@ -50,3 +50,6 @@ Adapted Legacy home.c/ponteiro.c free-axis offsets, 32 logical-pixel axis lock, 
 
 ## 3A.8b follow-up / 3A.10 initial
 Distinguish vertical free-scroll from horizontal-only page pinning, so remote input resumes horizontal focus on the active row rather than reselecting another row. Preserve the failing CI assertion and strengthen it to check both row and remembered column. Guard offscreen timeline indices; skip card animation evaluation outside an extended visible window, and demote cold artwork priority. Native tests and device smoothness remain verification gates.
+
+## 3A.7a — live glass primitive and clock focus
+Use the pinned Legacy GFX_VIDRO refraction, scrim, density and edge shader with a bounded real-framebuffer capture adapted to GLES2. A weighted 3x3 blur samples the captured scene; no full-screen copy or CPU pixel read. Clock uses the original 32/60/64/190 layout constants, is focusable and hit-testable; Ficha shares the primitive. The glass backend retains flat tint fallback. Clock activation emits a host action; full Legacy saved-notice island/menu and other app pages are not yet equivalent. Pixel test checks actual red/blue backdrop mixing. This is an Android adaptation, not a verbatim port of Legacy's multi-pass blur governor.

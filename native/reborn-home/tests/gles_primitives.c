@@ -43,6 +43,12 @@ int main(void){
     pixel(96,64,p);assert(p[1]<160);
     for(int m=0;m<GFX_NMODOS;m++)if(rh_gl_supported((GfxModo)m)){d.mode=(GfxModo)m;assert(rh_gl_draw(&gl,&d));}
     assert(glGetError()==GL_NO_ERROR);
+    glClearColor(1,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
+    d=(RhGlDraw){0};d.mode=GFX_COR;d.x=64;d.w=64;d.h=128;d.color[2]=d.color[3]=1;
+    assert(rh_gl_draw(&gl,&d));
+    assert(rh_gl_glass(&gl,32,40,64,48,18,.20f,1,1,1));
+    pixel(64,64,p);assert(p[0]>15&&p[2]>15&&p[3]>245);
+    assert(glGetError()==GL_NO_ERROR);
     glDeleteTextures(1,&tex);rh_gl_destroy(&gl);
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
     eglDestroyContext(display,ctx);eglDestroySurface(display,surface);eglTerminate(display);
