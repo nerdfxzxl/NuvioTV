@@ -1,4 +1,4 @@
-name: Reborn Native Home Foundation
+name: Reborn Native Home 3B Candidate
 on:
   push:
     branches: [feature/reborn-native-home-replacement]
@@ -133,7 +133,7 @@ jobs:
         with:
           name: reborn-native-home-source-libs
           path: app/build/generated/reborn-home
-      - name: Compile and test actual Home source and merge native assets (no APK)
+      - name: Compile and test actual Home source and merge native assets
         run: |
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             test -s "app/build/generated/reborn-home/jniLibs/$abi/libreborn_home.so"
@@ -143,3 +143,30 @@ jobs:
             find app/build/intermediates/merged_native_libs -path "*/$abi/libreborn_home.so" -print -quit | grep -q libreborn_home.so
           done
           find app/build/intermediates/assets -name InterDisplay-Regular.ttf -print -quit | grep -q InterDisplay-Regular.ttf
+
+      - name: Configure permanent independent signing
+        env:
+          REBORN_SIGNING_BUNDLE_BASE64: ${{ secrets.REBORN_SIGNING_BUNDLE_BASE64 }}
+        run: python3 tools/reborn/configure-signing.py
+      - name: Verify generated release login configuration
+        run: python3 tools/reborn/verify-login-config.py
+      - name: Assemble signed 3B candidate
+        run: ./gradlew :app:assembleFullRelease --stacktrace
+      - name: Verify candidate signatures and unchanged playback bridge
+        run: python3 tools/reborn/verify-unified-home-apks.py
+      - name: Verify native Home packaging
+        run: python3 tools/reborn/verify-native-home-apks.py
+      - name: Upload TV ARM32 candidate
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Reborn-home-armeabi-v7a.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload phone ARM64 candidate
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/Reborn-home-arm64-v8a.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

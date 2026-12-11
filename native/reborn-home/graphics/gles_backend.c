@@ -235,11 +235,11 @@ int rh_gl_video(RhGles *g,GLuint texture,const float matrix[16],float aspect,flo
     if(!g||!texture||!matrix||aspect<=0||w<=0||h<=0||alpha<=.001f||g->video_failed)return 0;
     if(!g->video_program){
         const char *vs=
-            "attribute vec2 aPos;uniform vec4 uRect;uniform vec2 uTela;varying vec2 vUv;"
+            "attribute vec2 aPos;uniform vec4 uRect;uniform vec2 uTela;varying mediump vec2 vUv;"
             "void main(){vUv=aPos;vec2 p=uRect.xy+aPos*uRect.zw;gl_Position=vec4(2.0*p.x/uTela.x-1.0,1.0-2.0*p.y/uTela.y,0.0,1.0);}";
         const char *fs=
             "#extension GL_OES_EGL_image_external : require\n"
-            "precision mediump float;varying vec2 vUv;uniform samplerExternalOES uVideo;uniform mat4 uTransform;"
+            "precision mediump float;varying mediump vec2 vUv;uniform samplerExternalOES uVideo;uniform mat4 uTransform;"
             "uniform vec2 uSize;uniform float uRadius,uAspect,uAlpha;"
             "void main(){vec2 p=abs((vUv-0.5)*uSize)-uSize*0.5+vec2(uRadius);"
             "float d=length(max(p,0.0))+min(max(p.x,p.y),0.0)-uRadius;"

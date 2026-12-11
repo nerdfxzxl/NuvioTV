@@ -45,10 +45,10 @@ internal class NativeHomeSurface(
     private val gl=Handler(thread.looper)
     private val renderer=Renderer(artwork)
     private var trailerRequest:NativeTrailerRequest?=null
-    private val trailerController=NativeHomeTrailerController(trailerPool,
+    private val trailerController:NativeHomeTrailerController=NativeHomeTrailerController(trailerPool,
         aspect={ target,value -> post { it.videoAspect(target,value) } },
         ended={ target -> if(trailerControllerSurfaceIs(target))setTrailer(null) })
-    private fun trailerControllerSurfaceIs(target:Surface)=trailerController.owns(target)
+    private fun trailerControllerSurfaceIs(target:Surface):Boolean=trailerController.owns(target)
     private val art=artwork
     private var foreground=false
     private var gesture=false
@@ -94,6 +94,7 @@ internal class NativeHomeSurface(
         if(e==null)it.pending=wire else check(e.submit(wire))
     }
     fun top()=post { it.engine?.top() }
+    fun menuMask(mask:Int)=post { it.menuMask=mask;it.engine?.menuMask(mask) }
     override fun surfaceCreated(holder:SurfaceHolder) {
         val s=holder.surface
         post { it.window=s;it.start() }
@@ -194,6 +195,7 @@ internal class NativeHomeSurface(
     private inner class Renderer(private val artwork:NativeHomeArtwork) {
         var engine:NativeHomeEngine?=null
         var config=NativeEngineConfig()
+        var menuMask=63
         var epoch=0L
         var pending:ByteArray?=null
         val actions=ArrayList<NativeAction>()
@@ -271,7 +273,7 @@ internal class NativeHomeSurface(
         fun applyConfig(){
             val portrait=width>0&&height>width
             val c=if(portrait)config.copy(width=1080f,height=1080f*height/width,left=48f,right=1032f,mobile=true)
-                else config.copy(width=1920f,height=1080f,left=198f,right=1816f,mobile=false)
+                else config.copy(width=1920f,height=1080f,left=54f,right=1816f,mobile=false)
             engine?.let { check(it.configure(c)) }
         }
         private fun initEgl(){
@@ -292,7 +294,7 @@ internal class NativeHomeSurface(
             check(buffer!=EGL14.EGL_NO_SURFACE&&EGL14.eglMakeCurrent(display,buffer,buffer,context))
             if(engine==null){
                 engine=NativeHomeEngine(config,artwork){a->if(actions.size<128)actions.add(a)}
-                applyConfig()
+                applyConfig();engine!!.menuMask(menuMask)
                 if(epoch>0)check(engine!!.begin(epoch))
                 pending?.let { check(engine!!.submit(it));pending=null }
             }

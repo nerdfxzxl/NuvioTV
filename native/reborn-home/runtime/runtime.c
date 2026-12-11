@@ -28,6 +28,7 @@ struct RhRuntime {
     RhGesture gesture;
     uint32_t now,ok_since;
     int ok_down,ok_long,gesture_enabled,clock_focus;
+    int menu_open,menu_index,menu_mask; float menu_alpha,menu_x,menu_w;
     int hit_count,focus_row,focus_col,preview_row,preview_col;
     GLuint video_texture;float video_matrix[16],video_aspect;char video_token[65];int video_ready;
     int pointer_down,pointer_moved,pointer_long,pointer_target,pointer_scroll,pointer_axis;
@@ -52,7 +53,7 @@ static RhPixels decode(void *user,const char *key,int limit){
 RhRuntime *rh_runtime_create(const RhRenderConfig *cfg,RhRuntimeCallbacks cb){
     if(!cfg)return NULL;
     RhRuntime *r=calloc(1,sizeof *r);if(!r)return NULL;
-    r->cb=cb;r->radius=12;r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->hero_pending=r->hero_previous=-1;
+    r->cb=cb;r->radius=12;r->menu_mask=63;r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->hero_pending=r->hero_previous=-1;
     if(!rh_mailbox_init(&r->mailbox)){free(r);return NULL;}
     if(pthread_mutex_init(&r->identity_lock,NULL)){rh_mailbox_destroy(&r->mailbox);free(r);return NULL;}
     rh_render_reset(&r->session,cfg);return r;
@@ -85,7 +86,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     identity(r,epoch,0);r->hero=0;r->hero_since=0;r->hero_pending=r->hero_previous=-1;r->hit_count=0;
     rh_runtime_cancel_input(r);
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
-    r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;
+    r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=0;
     r->video_token[0]=0;r->video_texture=0;r->video_ready=0;
     memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
     memset(&r->gesture,0,sizeof r->gesture);
@@ -440,6 +441,51 @@ static void hero(RhRuntime *r,uint32_t now){
     label(r,c->meta,TXT_HERO_META,g->content_x,y+g->height*.80f,g->content_right-g->content_x,1);
     for(int i=0;i<r->active->hero_count;i++)solid(r,(RhCardRect){g->content_x+i*24,y+g->height*.89f,9,9},5,i==r->hero?1:.4f,1);
 }
+void rh_runtime_menu_mask(RhRuntime *r,int mask){if(r){r->menu_mask=mask&127;if(!(r->menu_mask&(1<<r->menu_index)))r->menu_index=0;}}
+static void menu_open(RhRuntime *r){r->menu_open=1;r->menu_index=0;r->clock_focus=0;}
+static int menu_select(RhRuntime *r,int id){
+    if(!r->active||id<0||id>6||!(r->menu_mask&(1<<id)))return 0;
+    r->menu_open=0;
+    RhServiceAction a={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,100+id};
+    if(r->cb.action)r->cb.action(r->cb.user,&a);
+    return 1;
+}
+static void menu_draw(RhRuntime *r){
+    const RhGeometry *g=&r->session.config.geometry;
+    static const char *names[]={"Home","Explore","Library","Calendar","Settings","Search"};
+    float target=(r->menu_open||r->session.home.hero_focus)?1:0;
+    r->menu_alpha+=(target-r->menu_alpha)*fminf(1,r->frame_dt*16);
+    float a=r->menu_alpha;if(a<.01f)return;
+    float scale=g->width<1400?.65f:1,hh=60*scale,pad=22*scale,gap=2*scale,inset=6*scale;
+    RhTextLine lines[6];float widths[6]={0},total=0;int count=0;
+    for(int i=0;i<6;i++)if(r->menu_mask&(1<<i)){
+        lines[i]=rh_text_line(r->text,TXT_BODY,names[i],scale,0xffffff);
+        widths[i]=fmaxf(48*scale,lines[i].w+2*pad);total+=widths[i];count++;
+    }
+    if(!count)return;
+    total+=gap*(count-1);
+    float x=(g->width-total)*.5f,y=32;
+    if(!rh_gl_glass(&r->gl,x-inset,y,total+2*inset,hh,hh*.5f,.62f,a,1,1))
+        solid(r,(RhCardRect){x-inset,y,total+2*inset,hh},hh*.5f,.1f,a*.92f);
+    float pos=x;
+    for(int i=0;i<6;i++)if(widths[i]>0){
+        RhCardRect q={pos,y+inset,widths[i],hh-2*inset};
+        int focus=r->menu_open&&r->menu_index==i;
+        if(i==0)solid(r,q,q.h*.5f,1,.18f*a);
+        if(focus){solid(r,q,q.h*.5f,.96f,a);lines[i]=rh_text_line(r->text,TXT_BODY,names[i],scale,0x121316);}
+        if(lines[i].tex)(void)rh_text_draw(r->text,lines[i],q.x+(q.w-lines[i].w)*.5f,q.y+(q.h-lines[i].h)*.5f,a);
+        if(r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-4;r->hits[k].col=i;}
+        pos+=widths[i]+gap;
+    }
+    if(r->menu_mask&64){
+        RhCardRect q={64*scale,y,hh,hh};
+        if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,hh*.5f,.62f,a,1,1))solid(r,q,hh*.5f,.1f,a);
+        if(r->menu_open&&r->menu_index==6)solid(r,q,hh*.5f,1,a);
+        RhTextLine l=rh_text_line(r->text,TXT_BODY,"P",scale,r->menu_open&&r->menu_index==6?0x121316:0xffffff);
+        if(l.tex)(void)rh_text_draw(r->text,l,q.x+(q.w-l.w)*.5f,q.y+(q.h-l.h)*.5f,a);
+        if(r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-4;r->hits[k].col=6;}
+    }
+}
 static void clock_draw(RhRuntime *r){
     const RhGeometry *g=&r->session.config.geometry;char value[32];time_t now=time(NULL);struct tm tm;
     if(!localtime_r(&now,&tm)||!strftime(value,sizeof value,"%H:%M",&tm))return;
@@ -471,7 +517,9 @@ static int pointer_activate(RhRuntime *r,int held){
     int row,col;
     if(!r->active||r->pointer_revision!=r->active->revision||!r->pointer_target||
        !hit(r,r->pointer_last_x,r->pointer_last_y,&row,&col)||row!=r->pointer_row||col!=r->pointer_col)return 0;
-    if(row==-3){r->clock_focus=1;return rh_runtime_activate(r,held);}
+    if(row==-4)return held?0:menu_select(r,col);
+    if(row==-3){r->menu_open=0;r->clock_focus=1;return rh_runtime_activate(r,held);}
+    if(r->menu_open){r->menu_open=0;return 1;}
     r->clock_focus=0;rh_render_touch_select(&r->session,row,col);
     return rh_runtime_activate(r,held);
 }
@@ -497,7 +545,7 @@ static void send_focus(RhRuntime *r){
     /* Preview ownership is separate from the expansion animation. Only
      * an eligible current title may acquire the shared trailer decoder. */
     int pr=-2,pc=-1;
-    if(!r->clock_focus&&!r->pointer_down&&!r->pointer_inertia){
+    if(!r->clock_focus&&!r->menu_open&&!r->pointer_down&&!r->pointer_inertia){
         if(row<0&&r->active->hero_count>0){pr=-1;pc=col;}
         else if(row>=0&&row<r->active->count&&col>=0&&col<r->active->rows[row].count&&r->active->rows[row].kind==RH_ROW_CATALOG){
             const RhGeometry *g=&r->session.config.geometry;
@@ -543,7 +591,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
     if(r->active){
         hero(r,now);RhRenderSink sink={row_sink,card_sink};
         rh_render_frame(&r->session,now,fminf(.05f,fmaxf(0,dt)),&sink,r);
-        clock_draw(r);send_focus(r);
+        menu_draw(r);clock_draw(r);send_focus(r);
     }
     out->draws=r->gl.draws;return glGetError()==GL_NO_ERROR;
 }
@@ -551,16 +599,27 @@ RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int m
     if(!r||!r->active||key<RH_NAV_LEFT||key>RH_NAV_BACK)return RH_HOME_NONE;
     if(!down){rh_render_release(&r->session,key);return RH_HOME_NONE;}
     r->pointer_inertia=0;r->pointer_down=0;
+    if(r->menu_open){
+        if(key==RH_NAV_DOWN||key==RH_NAV_BACK){r->menu_open=0;return RH_HOME_MOVED;}
+        if(key==RH_NAV_LEFT||key==RH_NAV_RIGHT){
+            static const int order[]={6,0,1,2,3,4,5};int n=0;
+            while(n<7&&order[n]!=r->menu_index)n++;
+            int step=key==RH_NAV_LEFT?-1:1;
+            for(int i=n+step;i>=0&&i<7;i+=step)if(r->menu_mask&(1<<order[i])){r->menu_index=order[i];return RH_HOME_MOVED;}
+            if(key==RH_NAV_RIGHT){r->menu_open=0;r->clock_focus=1;}
+            return RH_HOME_MOVED;
+        }
+        return RH_HOME_NONE;
+    }
+    if(key==RH_NAV_UP&&r->session.home.hero_focus&&!r->clock_focus){menu_open(r);return RH_HOME_MOVED;}
     if(r->clock_focus){
         if(key==RH_NAV_DOWN||key==RH_NAV_BACK){r->clock_focus=0;return RH_HOME_MOVED;}
-        if(key==RH_NAV_LEFT||key==RH_NAV_RIGHT||key==RH_NAV_UP)return RH_HOME_NONE;
+        if(key==RH_NAV_LEFT){menu_open(r);return RH_HOME_MOVED;}
+        if(key==RH_NAV_RIGHT||key==RH_NAV_UP)return RH_HOME_NONE;
     }
     RhHomeAction a=rh_render_key(&r->session,key,repeat,menu_top);
-    if(a==RH_HOME_CLOCK){r->clock_focus=1;return a;}
-    if(a==RH_HOME_MENU||a==RH_HOME_BACK_AT_ROOT){
-        RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,(int)a};
-        if(r->cb.action)r->cb.action(r->cb.user,&cmd);
-    }
+    if(a==RH_HOME_CLOCK){menu_open(r);return RH_HOME_MOVED;}
+    if(a==RH_HOME_MENU||a==RH_HOME_BACK_AT_ROOT){menu_open(r);return RH_HOME_MOVED;}
     if((a==RH_HOME_HERO_PREV||a==RH_HOME_HERO_NEXT)&&r->active->hero_count){
         select_hero(r,a==RH_HOME_HERO_NEXT?1:-1,r->now);
     }
@@ -574,6 +633,7 @@ int rh_runtime_request(RhRuntime *r,int kind,int row,int col){
 int rh_runtime_activate(RhRuntime *r,int long_press){
     if(!r||!r->active)return 0;
     r->session.user_interacted=1;
+    if(r->menu_open)return long_press?0:menu_select(r,r->menu_index);
     if(r->clock_focus){
         if(long_press)return 0;
         RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,RH_HOME_CLOCK};

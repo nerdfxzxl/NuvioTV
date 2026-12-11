@@ -56,6 +56,10 @@ int main(int argc,char **argv){
     }
     assert(green&&atomic_load(&decoded)>0&&frame.draws>0&&frame.revision==0);
     int before=actions;
+    assert(rh_runtime_key(r,RH_NAV_UP,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_RIGHT,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==101);
+    before=actions;
     assert(rh_runtime_activate(r,0)&&actions==before+1&&last.kind==RH_ACTION_HERO&&last.epoch==7&&last.revision==1);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_CONTINUE);

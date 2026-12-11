@@ -40,6 +40,8 @@ internal class NativeHomeEngine(
     fun touch(mode: Boolean, event: Int, finger: Long, x: Float, y: Float, now: Long) = nativeTouch(live(), mode, event, finger, x, y, now)
     fun cancelInput() = nativeCancelInput(live())
     fun top() = nativeTop(live())
+    fun menuMask(mask:Int)=nativeMenuMask(live(),mask)
+    private external fun nativeMenuMask(handle:Long,mask:Int)
     fun videoFrame(token:String?,texture:Int,matrix:FloatArray?,aspect:Float,ready:Boolean)=nativeVideoFrame(live(),token,texture,matrix,aspect,ready)
     fun request(kind: NativeActionKind, row: Int, col: Int) =
         nativeRequest(live(), kind.wire, row, col)

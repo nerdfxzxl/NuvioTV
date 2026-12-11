@@ -247,6 +247,13 @@ val LocalSidebarExpanded = compositionLocalOf { false }
 val LocalRootContentInset = compositionLocalOf { 0.dp }
 val LocalContentFocusRequester = compositionLocalOf { FocusRequester.Default }
 internal val LocalOpenHomeSidebar = compositionLocalOf<() -> Unit> { {} }
+internal val LocalNativeHomeNavigate=compositionLocalOf<(Int)->Unit>{ {} }
+internal val LocalNativeHomeMenuMask=compositionLocalOf { 63 }
+private fun nativeHomeRoutes()=listOf(Screen.Home.route,Screen.Discover.route,Screen.Library.route,Screen.Calendar.route,Screen.Settings.route,Screen.Search.route)
+private fun nativeHomeMask(items:List<DrawerItem>,profile:Boolean):Int {
+    val mask=nativeHomeRoutes().foldIndexed(0){ i,m,route->if(items.any{it.route==route})m or (1 shl i) else m }
+    return if(profile)mask or 64 else mask
+}
 
 data class SplashBackground(
     val profileColorHex: String? = null,
@@ -1644,7 +1651,7 @@ private fun LegacySidebarScaffold(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val showSidebar = currentRoute in rootRoutes
+    val showSidebar = currentRoute in rootRoutes && currentRoute != Screen.Home.route
 
     LaunchedEffect(currentRoute) {
         longPressBackHeld.value = false
@@ -1918,6 +1925,13 @@ private fun LegacySidebarScaffold(
                     }
                 },
                 LocalRootContentInset provides (if (currentRoute == Screen.Home.route) 0.dp else rootContentInset),
+                LocalNativeHomeMenuMask provides nativeHomeMask(drawerItems,showProfileSelector),
+                LocalNativeHomeNavigate provides { index ->
+                    if(index==6){if(showProfileSelector)onSwitchProfile()}
+                    else nativeHomeRoutes().getOrNull(index)?.takeIf { route -> drawerItems.any { it.route==route } }?.let { route ->
+                        onNavigate(route);navigateToDrawerRoute(navController,currentRoute,route)
+                    }
+                },
                 LocalContentFocusRequester provides contentFocusRequester
             ) {
                 NuvioNavHost(
@@ -2059,7 +2073,7 @@ private fun ModernSidebarScaffold(
     onNavigate: (String) -> Unit,
     onExitApp: () -> Unit
 ) {
-    val showSidebar = currentRoute in rootRoutes
+    val showSidebar = currentRoute in rootRoutes && currentRoute != Screen.Home.route
     val sidebarTokens = NuvioComponents.tokens.sidebar
     val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth
     val openSidebarWidth = sidebarTokens.expandedWidth
@@ -2328,6 +2342,13 @@ private fun ModernSidebarScaffold(
                         isSidebarExpanded = true
                         sidebarCollapsePending = false
                         pendingSidebarFocusRequest = true
+                    }
+                },
+                LocalNativeHomeMenuMask provides nativeHomeMask(drawerItems,showProfileSelector),
+                LocalNativeHomeNavigate provides { index ->
+                    if(index==6){if(showProfileSelector)onSwitchProfile()}
+                    else nativeHomeRoutes().getOrNull(index)?.takeIf { route -> drawerItems.any { it.route==route } }?.let { route ->
+                        onNavigate(route);navigateToDrawerRoute(navController,currentRoute,route)
                     }
                 },
                 LocalContentFocusRequester provides contentFocusRequester

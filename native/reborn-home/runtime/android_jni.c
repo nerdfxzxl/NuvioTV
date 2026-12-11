@@ -155,3 +155,5 @@ JNIEXPORT void JNICALL JNI_FN(nativeVideoFrame)(JNIEnv *e,jobject obj,jlong hand
 JNIEXPORT void JNICALL JNI_FN(nativeTop)(JNIEnv *e,jobject obj,jlong handle){
     (void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_top(h->runtime);
 }
+
+JNIEXPORT void JNICALL JNI_FN(nativeMenuMask)(JNIEnv *e,jobject obj,jlong handle,jint mask){(void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_menu_mask(h->runtime,mask);}

@@ -23,7 +23,8 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.nuvio.tv.LocalContentFocusRequester
-import com.nuvio.tv.LocalOpenHomeSidebar
+import com.nuvio.tv.LocalNativeHomeNavigate
+import com.nuvio.tv.LocalNativeHomeMenuMask
 import com.nuvio.tv.LocalSidebarExpanded
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.NuvioDialog
@@ -59,7 +60,8 @@ internal fun NativeHomeRoute(
         val context=LocalContext.current
         val owner=LocalLifecycleOwner.current
         val sidebar=LocalSidebarExpanded.current
-        val openSidebar=LocalOpenHomeSidebar.current
+        val nativeNavigate=LocalNativeHomeNavigate.current
+        val menuMask=LocalNativeHomeMenuMask.current
         val contentFocus=LocalContentFocusRequester.current
         val scope=rememberCoroutineScope()
         val service=remember(viewModel,profile){NativeHomeService(viewModel)}
@@ -77,7 +79,7 @@ internal fun NativeHomeRoute(
         var preview by remember { mutableStateOf<NativeFocusedTitle?>(null) }
         var resumed by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
         val acks=remember { Channel<Pair<Long,Long>>(Channel.CONFLATED) }
-        val hostCommand by rememberUpdatedState(openSidebar)
+        val hostCommand by rememberUpdatedState(nativeNavigate)
         val actions by rememberUpdatedState(NativeHomeActions(
             viewModel,onNavigateToDetail,onContinueWatchingClick,onNavigateToFolderDetail,
             onNavigateToCatalogSeeAll,{ target ->
@@ -91,7 +93,7 @@ internal fun NativeHomeRoute(
         val actionHandler by rememberUpdatedState<(NativeAction)->Unit>({ a ->
             if(service.accepts(a)){
                 when(a.kind){
-                    NativeActionKind.HOST -> if(a.col==2||a.col==3||a.col==6)hostCommand()
+                    NativeActionKind.HOST -> if(a.col in 100..106)hostCommand(a.col-100) else if(a.col==3)hostCommand(2)
                     NativeActionKind.PREVIEW -> preview=service.preview(a)
                     NativeActionKind.STYLE -> service.row(a)?.let { row ->
                         styleTarget=NativeStyleTarget(row.key,row.title,row.style,row.cards.getOrNull(a.col)?.target)
@@ -124,7 +126,7 @@ internal fun NativeHomeRoute(
                 expand=uiState.focusedPosterBackdropExpandEnabled,instant=uiState.focusedPosterBackdropExpandDelaySeconds==0,
                 focusBorder=true)
         }
-        SideEffect { surface.configure(configuration) }
+        SideEffect { surface.configure(configuration);surface.menuMask(menuMask) }
         DisposableEffect(owner,surface){
             fun sync(){resumed=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED);surface.setForeground(resumed)}
             val observer=LifecycleEventObserver { _,_->sync() }
