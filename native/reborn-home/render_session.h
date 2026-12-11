@@ -25,7 +25,8 @@ typedef struct {
     RhRowConfig rows[RH_HOME_MAX_ROWS];
     RhRenderRowState state[RH_HOME_MAX_ROWS];
     RhExpansion expansion;
-    int stage_split,geometry_dirty;
+    int stage_split,geometry_dirty,free_y;
+    unsigned char free_x[RH_HOME_MAX_ROWS];
 } RhRenderSession;
 typedef struct {
     int row,col,focused,view_all;
@@ -47,6 +48,14 @@ void rh_render_reset(RhRenderSession *s,const RhRenderConfig *config);
  * host supplies resolved row types and immutable item identities. */
 int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *snapshot,const RhRowConfig *rows);
 int rh_render_configure(RhRenderSession *s,const RhRenderConfig *config);
+enum {RH_SCROLL_NONE=-3,RH_SCROLL_HERO=-2,RH_SCROLL_Y=-1};
+/* Free-touch offsets remain owned by the render session until a remote
+ * action resumes from the currently visible content (not the old focus). */
+int rh_render_touch_begin(RhRenderSession *s,int vertical,float x,float y);
+int rh_render_touch_delta(RhRenderSession *s,int target,float delta);
+void rh_render_touch_resume(RhRenderSession *s);
+void rh_render_touch_select(RhRenderSession *s,int row,int col);
+void rh_render_touch_clear(RhRenderSession *s);
 RhHomeAction rh_render_key(RhRenderSession *s,RhHomeKey key,int repeat,int menu_top);
 void rh_render_release(RhRenderSession *s,RhHomeKey key);
 /* Render thread only; sink consumes descriptors immediately. No allocation,

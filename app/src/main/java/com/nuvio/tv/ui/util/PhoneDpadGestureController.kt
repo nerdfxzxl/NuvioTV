@@ -102,7 +102,7 @@ internal class PhoneDpadGestureRecognizer(
         const val DOUBLE_TAP_MS = 430L
         const val INITIAL_REPEAT_MS = 300L
         const val REPEAT_MS = 88L
-        const val LONG_PRESS_MS = 500L
+        const val LONG_PRESS_MS = 700L
     }
     private var active = false
     private var secondTap = false

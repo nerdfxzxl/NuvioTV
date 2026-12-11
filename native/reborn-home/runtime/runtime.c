@@ -29,9 +29,12 @@ struct RhRuntime {
     uint32_t now,ok_since;
     int ok_down,ok_long,gesture_enabled,clock_focus;
     int hit_count,focus_row,focus_col;
-    int pointer_down,pointer_moved,pointer_long;
-    float pointer_x,pointer_y,pointer_last_x,pointer_last_y;
-    uint32_t pointer_since;
+    int pointer_down,pointer_moved,pointer_long,pointer_target,pointer_scroll,pointer_axis;
+    int pointer_row,pointer_col,pointer_stopped,pointer_inertia;
+    float pointer_x,pointer_y,pointer_last_x,pointer_last_y,pointer_velocity,pointer_hero_dx;
+    uint32_t pointer_since,pointer_move_ms,pointer_inertia_ms;
+    uint64_t pointer_revision;
+    int64_t pointer_finger;
     struct {RhCardRect rect;int row,col;} hits[512];
     unsigned char load_requested[RH_HOME_MAX_ROWS],more_requested[RH_HOME_MAX_ROWS];
     uint32_t rank_requested[RH_HOME_MAX_ROWS],rank_ready[RH_HOME_MAX_ROWS];
@@ -412,6 +415,36 @@ static void clock_draw(RhRuntime *r){
     (void)rh_text_draw(r->text,line,x,20,1);
 }
 static void gesture_emit(void *user,RhKey key,int down,int repeat);
+static int hit(RhRuntime *r,float x,float y,int *row,int *col){
+    for(int i=r->hit_count-1;i>=0;i--){
+        RhCardRect q=r->hits[i].rect;
+        if(x>=q.x&&x<q.x+q.w&&y>=q.y&&y<q.y+q.h){*row=r->hits[i].row;*col=r->hits[i].col;return 1;}
+    }
+    const RhGeometry *g=&r->session.config.geometry;
+    if(r->active&&r->session.home.hero_focus&&r->active->home.hero_available&&x>=g->content_x&&x<g->width&&y>=0&&y<g->height+rh_dynamic_hero_y(g,r->session.home.scroll_y)){
+        *row=RH_SCROLL_HERO;*col=0;return 1;
+    }
+    return 0;
+}
+static int pointer_activate(RhRuntime *r,int held){
+    int row,col;
+    if(!r->active||r->pointer_revision!=r->active->revision||!r->pointer_target||
+       !hit(r,r->pointer_last_x,r->pointer_last_y,&row,&col)||row!=r->pointer_row||col!=r->pointer_col)return 0;
+    rh_render_touch_select(&r->session,row,col);
+    return rh_runtime_activate(r,held);
+}
+static void pointer_tick(RhRuntime *r,uint32_t now){
+    if(r->pointer_inertia){
+        uint32_t ms=now-r->pointer_inertia_ms;if(ms>100)ms=100;
+        r->pointer_inertia_ms=now;
+        float delta=r->pointer_velocity*ms;
+        r->pointer_velocity*=expf(-(float)ms/260.f);
+        if((ms&&!rh_render_touch_delta(&r->session,r->pointer_scroll,delta))||fabsf(r->pointer_velocity)<.06f)r->pointer_inertia=0;
+    }
+    if(r->pointer_down&&!r->pointer_moved&&!r->pointer_long&&!r->pointer_stopped&&now-r->pointer_since>=NV_HOLD_MS){
+        r->pointer_long=pointer_activate(r,1);
+    }
+}
 static void send_focus(RhRuntime *r){
     if(!r->active||r->session.home.hero_focus)return;
     int row=r->session.home.focus.fileira,col=r->session.home.focus.coluna;
@@ -420,15 +453,23 @@ static void send_focus(RhRuntime *r){
 }
 int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFrame *out){
     if(!r||!r->attached||w<=0||h<=0||!out)return 0;
-    *out=(RhRuntimeFrame){0};r->now=now;r->hit_count=0;r->frame_dt=fminf(.05f,fmaxf(0,dt));
+    *out=(RhRuntimeFrame){0};r->now=now;r->frame_dt=fminf(.05f,fmaxf(0,dt));
+    pointer_tick(r,now);r->hit_count=0;
     rh_gesture_tick(&r->gesture,r->gesture_enabled,now,gesture_emit,r);
-    if(r->ok_down&&!r->ok_long&&now-r->ok_since>=500u){r->ok_long=1;(void)rh_runtime_activate(r,1);}
+    if(r->ok_down&&!r->ok_long&&now-r->ok_since>=NV_HOLD_MS){r->ok_long=1;(void)rh_runtime_activate(r,1);}
     char hero_id[65]={0},hero_type[65]={0};
     if(r->active&&r->hero>=0&&r->hero<r->active->hero_count){
         snprintf(hero_id,sizeof hero_id,"%s",r->active->heroes[r->hero].id);
         snprintf(hero_type,sizeof hero_type,"%s",r->active->heroes[r->hero].type);
     }
+    char scroll_key[65]={0};
+    if(r->active&&r->pointer_scroll>=0&&r->pointer_scroll<r->active->count)
+        snprintf(scroll_key,sizeof scroll_key,"%s",r->active->rows[r->pointer_scroll].key);
     if(rh_service_apply(&r->mailbox,&r->session,&r->active)){
+        if(r->pointer_scroll>=0&&(r->pointer_inertia||(r->pointer_down&&r->pointer_moved))){
+            int row=-1;for(int i=0;i<r->active->count;i++)if(!strcmp(scroll_key,r->active->rows[i].key)){row=i;break;}
+            if(row<0){r->pointer_down=0;r->pointer_inertia=0;}else r->pointer_scroll=row;
+        }
         r->hero=0;r->hero_pending=r->hero_previous=-1;
         for(int i=0;i<r->active->hero_count;i++)if(!strcmp(hero_id,r->active->heroes[i].id)&&!strcmp(hero_type,r->active->heroes[i].type)){r->hero=i;break;}
         memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_year,0,sizeof r->timeline_year);
@@ -450,6 +491,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
 RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int menu_top){
     if(!r||!r->active||key<RH_NAV_LEFT||key>RH_NAV_BACK)return RH_HOME_NONE;
     if(!down){rh_render_release(&r->session,key);return RH_HOME_NONE;}
+    r->pointer_inertia=0;r->pointer_down=0;
     RhHomeAction a=rh_render_key(&r->session,key,repeat,menu_top);
     if(a==RH_HOME_MENU||a==RH_HOME_CLOCK||a==RH_HOME_BACK_AT_ROOT){
         RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,(int)a};
@@ -480,7 +522,8 @@ int rh_runtime_activate(RhRuntime *r,int long_press){
 
 void rh_runtime_cancel_input(RhRuntime *r){
     if(!r)return;
-    r->ok_down=r->ok_long=0;r->gesture_enabled=0;r->pointer_down=r->pointer_moved=r->pointer_long=0;
+    r->ok_down=r->ok_long=0;r->gesture_enabled=0;r->pointer_down=r->pointer_moved=r->pointer_long=r->pointer_inertia=0;
+    r->pointer_scroll=RH_SCROLL_NONE;
     memset(&r->gesture,0,sizeof r->gesture);rh_render_release(&r->session,RH_NAV_LEFT);
 }
 static void gesture_emit(void *user,RhKey key,int down,int repeat){
@@ -492,46 +535,67 @@ static void gesture_emit(void *user,RhKey key,int down,int repeat){
     }
     if(key>=RH_LEFT&&key<=RH_DOWN)(void)rh_runtime_key(r,(RhHomeKey)(key-RH_LEFT),down,repeat,0);
 }
+static void pointer_move(RhRuntime *r,float x,float y,uint32_t now){
+    if(r->pointer_long)return;
+    float dx=x-r->pointer_x,dy=y-r->pointer_y;
+    if(!r->pointer_moved&&dx*dx+dy*dy>32.f*32.f){
+        r->pointer_moved=1;r->pointer_axis=fabsf(dy)>=fabsf(dx);
+        r->pointer_scroll=rh_render_touch_begin(&r->session,r->pointer_axis,r->pointer_x,r->pointer_y);
+        r->pointer_last_x=r->pointer_x;r->pointer_last_y=r->pointer_y;r->pointer_move_ms=r->pointer_since;
+    }
+    if(r->pointer_moved){
+        float d=r->pointer_axis?y-r->pointer_last_y:x-r->pointer_last_x;
+        if(d!=0){
+            uint32_t ms=now-r->pointer_move_ms;
+            if(ms)r->pointer_velocity=.6f*d/ms+.4f*r->pointer_velocity;
+            r->pointer_move_ms=now;
+            if(r->pointer_scroll==RH_SCROLL_HERO)r->pointer_hero_dx=dx;
+            else if(r->pointer_scroll>=RH_SCROLL_Y)(void)rh_render_touch_delta(&r->session,r->pointer_scroll,d);
+        }
+    }
+    r->pointer_last_x=x;r->pointer_last_y=y;
+}
 void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,float y,uint32_t now){
-    if(!r||!r->active)return;
+    if(!r||!r->active||!isfinite(x)||!isfinite(y))return;
     r->now=now;
     if(event==RH_TOUCH_CANCEL){rh_runtime_cancel_input(r);return;}
     if(mode){
-        r->gesture_enabled=1;rh_gesture_event(&r->gesture,1,(RhTouch)event,finger,x,y,now,gesture_emit,r);return;
+        r->pointer_inertia=0;r->pointer_down=0;r->gesture_enabled=1;
+        rh_gesture_event(&r->gesture,1,(RhTouch)event,finger,x,y,now,gesture_emit,r);return;
     }
     r->gesture_enabled=0;
+    const RhGeometry *g=&r->session.config.geometry;
+    x=anim_clamp(x,0,1)*g->width;y=anim_clamp(y,0,1)*g->height;
     if(event==RH_TOUCH_DOWN){
-        r->pointer_down=1;r->pointer_moved=r->pointer_long=0;r->pointer_since=now;
-        r->pointer_x=r->pointer_last_x=x;r->pointer_y=r->pointer_last_y=y;return;
+        if(r->pointer_down){rh_runtime_cancel_input(r);return;}
+        r->pointer_stopped=r->pointer_inertia;r->pointer_inertia=0;r->pointer_down=1;
+        r->pointer_moved=r->pointer_long=0;r->pointer_since=r->pointer_move_ms=now;
+        r->pointer_scroll=RH_SCROLL_NONE;r->pointer_velocity=r->pointer_hero_dx=0;
+        r->pointer_finger=finger;r->pointer_revision=r->active->revision;
+        r->pointer_x=r->pointer_last_x=x;r->pointer_y=r->pointer_last_y=y;
+        r->pointer_target=hit(r,x,y,&r->pointer_row,&r->pointer_col);return;
     }
-    if(!r->pointer_down)return;
-    if(event==RH_TOUCH_MOVE){
-        float dx=x-r->pointer_last_x,dy=y-r->pointer_last_y;
-        if(fabsf(x-r->pointer_x)>.035f||fabsf(y-r->pointer_y)>.035f)r->pointer_moved=1;
-        if(fabsf(dx)>.055f||fabsf(dy)>.055f){
-            RhHomeKey key=fabsf(dx)>fabsf(dy)?(dx<0?RH_NAV_RIGHT:RH_NAV_LEFT):(dy<0?RH_NAV_DOWN:RH_NAV_UP);
-            (void)rh_runtime_key(r,key,1,1,0);(void)rh_runtime_key(r,key,0,0,0);
-            r->pointer_last_x=x;r->pointer_last_y=y;
+    if(!r->pointer_down||r->pointer_finger!=finger)return;
+    if(event==RH_TOUCH_MOVE){pointer_move(r,x,y,now);return;}
+    if(event!=RH_TOUCH_UP)return;
+    pointer_move(r,x,y,now);r->pointer_down=0;
+    if(r->pointer_long)return;
+    if(r->pointer_moved){
+        float velocity=now-r->pointer_move_ms<90?r->pointer_velocity:0;
+        if(r->pointer_scroll==RH_SCROLL_HERO){
+            float distance=fabsf(r->pointer_hero_dx)/g->width;
+            if(distance>=.20f||(distance>=.035f&&fabsf(velocity)>=.65f))
+                select_hero(r,r->pointer_hero_dx<0?1:-1,now);
+        }else if(r->pointer_scroll>=RH_SCROLL_Y&&fabsf(velocity)>=.45f){
+            r->pointer_velocity=velocity;r->pointer_inertia=1;r->pointer_inertia_ms=now;
         }
         return;
     }
-    if(event!=RH_TOUCH_UP)return;
-    r->pointer_down=0;
-    if(r->pointer_moved||r->pointer_long)return;
-    int held=now-r->pointer_since>=500u;
-    const RhGeometry *g=&r->session.config.geometry;x*=g->width;y*=g->height;
-    for(int i=r->hit_count-1;i>=0;i--){
-        RhCardRect q=r->hits[i].rect;
-        if(x>=q.x&&x<=q.x+q.w&&y>=q.y&&y<=q.y+q.h){
-            RhHomeSession *h=&r->session.home;int row=r->hits[i].row,col=r->hits[i].col;
-            h->hero_focus=0;h->focus.fileira=row;h->focus.coluna=h->focus.colunaLembrada[row]=col;
-            (void)rh_runtime_activate(r,held);return;
-        }
-    }
-    if(r->session.home.hero_focus&&!held)(void)rh_runtime_activate(r,0);
+    if(!r->pointer_stopped)(void)pointer_activate(r,now-r->pointer_since>=NV_HOLD_MS);
 }
 void rh_runtime_top(RhRuntime *r){
     if(!r||!r->active)return;
+    rh_runtime_cancel_input(r);rh_render_touch_clear(&r->session);
     RhHomeSession *h=&r->session.home;h->focus.fileira=h->focus.coluna=0;
     h->hero_focus=r->active->home.hero_available;
     for(int i=0;i<h->focus.nFileiras;i++)h->focus.colunaLembrada[i]=0;

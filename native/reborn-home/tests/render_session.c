@@ -47,6 +47,23 @@ int main(void){
     assert(rh_render_key(&s,RH_NAV_BACK,0,0)==RH_HOME_MOVED);
     rh_render_frame(&s,496,.016f,NULL,NULL);assert(s.home.hero_focus&&!s.stage_split);
     assert(!rh_render_publish(&s,&snap,specs));
+    /* Free touch moves actual logical offsets, never synthetic row jumps. */
+    assert(rh_render_touch_begin(&s,1,500,600)==RH_SCROLL_Y);
+    float before=s.home.scroll_y;
+    assert(rh_render_touch_delta(&s,RH_SCROLL_Y,-400));
+    assert(fabsf(s.home.scroll_y-before-400)<.01f);
+    float moved=s.home.scroll_y;
+    rh_render_frame(&s,512,.016f,NULL,NULL);assert(s.home.scroll_y==moved);
+    rh_render_touch_resume(&s);assert(!s.free_y);
+    rh_render_touch_select(&s,0,20);assert(!s.home.hero_focus&&s.home.focus.coluna==20);
+    rh_render_frame(&s,528,.016f,NULL,NULL);
+    RhGeometryVariant v={0};
+    float y=rh_dynamic_variant_top(&cfg.geometry,&v)-s.home.scroll_y+70;
+    assert(rh_render_touch_begin(&s,0,600,y)==0);
+    before=s.home.scroll_x[0];assert(rh_render_touch_delta(&s,0,-400));
+    moved=s.home.scroll_x[0];assert(moved>before);
+    rh_render_frame(&s,544,.016f,NULL,NULL);assert(s.home.scroll_x[0]==moved);
+    rh_render_touch_resume(&s);assert(!s.free_y&&!s.free_x[0]&&s.home.focus.coluna>0);
     puts("PASS unified render session, bounded long-row work, expansion, Stage and hero navigation");
     return 0;
 }

@@ -35,12 +35,13 @@ int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConf
     RhRenderRowState *keep=p->count?calloc((size_t)p->count,sizeof *keep):NULL;
     if(!rh_home_publish(&s->home,p)){free(keep);return 0;}
     int exp_row=-1,exp_col=-1;
+    unsigned char free_keep[RH_HOME_MAX_ROWS]={0};
     /* Metadata and pagination publications must not collapse the focused
      * poster or restart Stage. Keep only slots with the same full identity. */
     if(keep)for(int i=0;i<p->count;i++)for(int j=0;j<previous.count;j++){
         const RhHomeRow *a=&previous.rows[j],*b=&p->rows[i];
         if(strcmp(a->key,b->key)||a->geometry.type!=b->geometry.type||s->rows[j].preference!=rows[i].preference||s->rows[j].size_factor!=rows[i].size_factor)continue;
-        keep[i]=s->state[j];
+        keep[i]=s->state[j];free_keep[i]=s->free_x[j];
         int stage_same=1;
         for(int k=0;k<RH_CARD_WINDOW;k++){
             int c=keep[i].tag[k]-1;if(c<0)continue;
@@ -52,6 +53,7 @@ int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConf
         break;
     }
     if(p->count)memcpy(s->rows,rows,(size_t)p->count*sizeof *rows);
+    memcpy(s->free_x,free_keep,sizeof s->free_x);
     memset(s->state,0,sizeof s->state);
     if(keep){memcpy(s->state,keep,(size_t)p->count*sizeof *keep);free(keep);}
     rh_expansion_reset(&s->expansion);
@@ -73,8 +75,102 @@ static int refresh(RhRenderSession *s){
     if(!measure(s,&s->home.snapshot,s->rows,stage,s->home.geometry))return 0;
     s->stage_split=stage;s->geometry_dirty=0;return 1;
 }
+static float touch_max_y(RhRenderSession *s){
+    RhGeometry *g=&s->config.geometry;RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
+    float y=rh_dynamic_variant_top(g,&v),gap=rh_dynamic_variant_gap(g,&v);
+    for(int i=0;i<s->home.snapshot.count;i++)y+=NV_LEGACY_ROW_HEAD_H+s->home.geometry[i].total_height+(i+1<s->home.snapshot.count?gap:0);
+    return fmaxf(-rh_dynamic_variant_hero_push(g,&v),y-g->height+48);
+}
+static float touch_min_y(RhRenderSession *s){
+    RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
+    return s->home.snapshot.hero_available?-rh_dynamic_variant_hero_push(&s->config.geometry,&v):0;
+}
+static float touch_max_x(RhRenderSession *s,int i){
+    RhRowGeometry *m=&s->home.geometry[i];RhGeometry *g=&s->config.geometry;
+    int n=s->home.focus.nColunas[i];if(n<=0)return 0;
+    float extra=0;
+    if(s->expansion.row==i&&s->expansion.col>=0){
+        int k=s->expansion.col%RH_CARD_WINDOW;
+        if(s->state[i].tag[k]==s->expansion.col+1)extra=fmaxf(0,rh_expansion_extra(m,&s->state[i].cards[k],g->focus_border,1));
+    }
+    float end=m->type==FILEIRA_PALCO?rh_stage_extent(m,s->state[i].stage.position,n):(n-1)*m->step+m->width+m->x_offset;
+    return fmaxf(0,end+extra-(g->content_right-g->content_x));
+}
+void rh_render_touch_clear(RhRenderSession *s){if(s){s->free_y=0;memset(s->free_x,0,sizeof s->free_x);}}
+int rh_render_touch_begin(RhRenderSession *s,int vertical,float x,float y){
+    if(!s||!s->home.published||!refresh(s))return RH_SCROLL_NONE;
+    RhHomeSession *h=&s->home;RhGeometry *g=&s->config.geometry;
+    if(x<g->content_x||x>=g->width||y<0||y>=g->height)return RH_SCROLL_NONE;
+    RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
+    if(vertical){
+        if(!h->snapshot.count)return RH_SCROLL_NONE;
+        s->free_y=1;h->velocity_y=0;return RH_SCROLL_Y;
+    }
+    float top=rh_dynamic_variant_top(g,&v)-h->scroll_y,gap=rh_dynamic_variant_gap(g,&v);
+    for(int i=0;i<h->snapshot.count;i++){
+        float height=NV_LEGACY_ROW_HEAD_H+h->geometry[i].total_height;
+        if(y>=top&&y<top+height){
+            if(!h->focus.nColunas[i])return RH_SCROLL_NONE;
+            s->free_y=1;s->free_x[i]=1;h->velocity_y=h->velocity_x[i]=0;return i;
+        }
+        top+=height+gap;
+    }
+    if(h->snapshot.hero_available&&h->hero_focus&&y<g->height+rh_dynamic_hero_y(g,h->scroll_y)){
+        s->free_y=1;h->velocity_y=0;return RH_SCROLL_HERO;
+    }
+    return RH_SCROLL_NONE;
+}
+int rh_render_touch_delta(RhRenderSession *s,int target,float delta){
+    if(!s||!isfinite(delta)||!refresh(s))return 0;
+    RhHomeSession *h=&s->home;float before;
+    if(target==RH_SCROLL_Y){
+        before=h->scroll_y;h->scroll_y=anim_clamp(before-delta,touch_min_y(s),touch_max_y(s));h->velocity_y=0;
+        return fabsf(h->scroll_y-before)>.001f;
+    }
+    if(target<0||target>=h->snapshot.count||!s->free_x[target])return 0;
+    before=h->scroll_x[target];h->scroll_x[target]=anim_clamp(before-delta,0,touch_max_x(s,target));h->velocity_x[target]=0;
+    return fabsf(h->scroll_x[target]-before)>.001f;
+}
+void rh_render_touch_resume(RhRenderSession *s){
+    if(!s||!s->home.published||!refresh(s))return;
+    RhHomeSession *h=&s->home;RhGeometry *g=&s->config.geometry;
+    if(s->free_y&&h->snapshot.count){
+        if(h->snapshot.hero_available&&h->scroll_y<=touch_min_y(s)+1)h->hero_focus=1;
+        else{
+            RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
+            float y=rh_dynamic_variant_top(g,&v)-h->scroll_y,gap=rh_dynamic_variant_gap(g,&v),best=1e9f;
+            int row=-1;
+            for(int i=0;i<h->snapshot.count;i++){
+                float height=NV_LEGACY_ROW_HEAD_H+h->geometry[i].total_height;
+                float dist=fabsf(y+height*.5f-(rh_dynamic_variant_top(g,&v)+g->height)*.5f);
+                if(h->focus.nColunas[i]>0&&dist<best){best=dist;row=i;}
+                y+=height+gap;
+            }
+            if(row>=0){h->hero_focus=0;h->focus.fileira=row;h->focus.coluna=h->focus.colunaLembrada[row];}
+        }
+    }
+    for(int i=0;i<h->snapshot.count;i++)if(s->free_x[i]&&h->focus.nColunas[i]){
+        RhRowGeometry *m=&h->geometry[i];int n=h->focus.nColunas[i];
+        float x=h->scroll_x[i]+(g->content_right-g->content_x)*.35f;
+        int col=m->type==FILEIRA_PALCO?rh_stage_nearest(m,s->state[i].stage.position,n,x):(int)(x/m->step);
+        if(col<0)col=0;if(col>=n)col=n-1;
+        h->focus.colunaLembrada[i]=col;if(h->focus.fileira==i)h->focus.coluna=col;
+        if(m->type==FILEIRA_PALCO)s->state[i].stage.ready=0;
+    }
+    rh_render_touch_clear(s);(void)refresh(s);
+}
+void rh_render_touch_select(RhRenderSession *s,int row,int col){
+    if(!s||!s->home.published)return;
+    RhHomeSession *h=&s->home;
+    if(row==RH_SCROLL_HERO&&h->snapshot.hero_available)h->hero_focus=1;
+    else if(row>=0&&row<h->snapshot.count&&col>=0&&col<h->focus.nColunas[row]){
+        h->hero_focus=0;h->focus.fileira=row;h->focus.coluna=h->focus.colunaLembrada[row]=col;
+    }
+    rh_render_touch_clear(s);(void)refresh(s);
+}
 RhHomeAction rh_render_key(RhRenderSession *s,RhHomeKey key,int repeat,int menu_top){
     if(!s || !refresh(s))return RH_HOME_NONE;
+    rh_render_touch_resume(s);
     RhHomeAction a=rh_home_key(&s->home,key,repeat,menu_top);
     (void)refresh(s);return a;
 }
@@ -136,8 +232,9 @@ static void scroll_frame(RhRenderSession *s,uint32_t now,float dt,float open){
             RhStage *st=&s->state[i].stage;
             if(!st->ready)st->scroll=h->scroll_x[i];
             rh_stage_step(st,g,m,col,last,now,s->config.reduced);
-            h->scroll_x[i]=st->scroll;h->velocity_x[i]=0;
-        } else if(i==r || h->velocity_x[i]!=0){
+            if(!s->free_x[i])h->scroll_x[i]=st->scroll;
+            h->velocity_x[i]=0;
+        } else if(!s->free_x[i]&&(i==r || h->velocity_x[i]!=0)){
             float target=rh_dynamic_horizontal(g,m,col,h->scroll_x[i],
                 i==r&&!h->hero_focus?open:0,last);
             h->scroll_x[i]=rh_dynamic_scroll_step(&h->velocity_x[i],h->scroll_x[i],target,dt,s->config.reduced);
@@ -146,7 +243,7 @@ static void scroll_frame(RhRenderSession *s,uint32_t now,float dt,float open){
     RhGeometryVariant v={0};v.mobile=s->config.mobile;v.stage_split=s->stage_split;
     float target=h->hero_focus?-rh_dynamic_variant_hero_push(g,&v):
         rh_dynamic_variant_scroll_y(g,&v,h->geometry,(size_t)h->snapshot.count,(size_t)r);
-    h->scroll_y=rh_dynamic_scroll_step(&h->velocity_y,h->scroll_y,target,dt,s->config.reduced);
+    if(!s->free_y)h->scroll_y=rh_dynamic_scroll_step(&h->velocity_y,h->scroll_y,target,dt,s->config.reduced);
 }
 void rh_render_frame(RhRenderSession *s,uint32_t now,float dt,const RhRenderSink *sink,void *user){
     if(!s || !s->home.published || !refresh(s))return;

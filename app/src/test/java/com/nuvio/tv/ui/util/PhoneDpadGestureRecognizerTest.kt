@@ -65,7 +65,7 @@ class PhoneDpadGestureRecognizerTest {
     }
     @Test fun doubleTapHoldSendsLongFlagOnceAndRelease() {
         val h=Harness();h.tap(0);h.gesture.down(.5f,.5f,150)
-        assertEquals(500L,h.delay);h.tick();h.gesture.up(800)
+        assertEquals(700L,h.delay);h.tick();h.gesture.up(900)
         assertEquals(listOf(PhoneGestureKey(KeyEvent.KEYCODE_DPAD_CENTER,true),
             PhoneGestureKey(KeyEvent.KEYCODE_DPAD_CENTER,true,1),
             PhoneGestureKey(KeyEvent.KEYCODE_DPAD_CENTER,false)),h.keys)

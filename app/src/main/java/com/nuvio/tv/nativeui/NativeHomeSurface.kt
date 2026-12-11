@@ -16,7 +16,6 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.ViewConfiguration
 import com.nuvio.tv.ui.util.PhoneNavigationPreferences
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -125,8 +124,7 @@ internal class NativeHomeSurface(
         }
         if(event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER)){
             if(event.action==KeyEvent.ACTION_DOWN){
-                if(event.repeatCount==0){armed=true;longFired=false;main.postDelayed(hold,ViewConfiguration.getLongPressTimeout().toLong())}
-                else if(event.isLongPress&&armed&&!longFired){main.removeCallbacks(hold);longFired=true;post { it.engine?.activate(true) }}
+                if(event.repeatCount==0){armed=true;longFired=false;main.postDelayed(hold,700L)}
             }else if(event.action==KeyEvent.ACTION_UP){
                 main.removeCallbacks(hold)
                 if(armed&&!longFired&&!event.isCanceled)post { it.engine?.activate(false) }
