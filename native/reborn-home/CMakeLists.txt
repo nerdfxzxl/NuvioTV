@@ -118,7 +118,11 @@ target_compile_options(reborn_home_runtime PRIVATE -Wall -Wextra -Werror)
 set_target_properties(reborn_home_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(reborn_home_runtime PUBLIC reborn_home_services reborn_home_cache)
 if(ANDROID)
+  enable_language(CXX)
   add_library(reborn_home SHARED runtime/android_jni.c)
+  # SDL's Android HID implementation contains C++ objects; link the NDK
+  # static C++ runtime into this independent library using the C++ driver.
+  set_target_properties(reborn_home PROPERTIES LINKER_LANGUAGE CXX)
   target_compile_options(reborn_home PRIVATE -Wall -Wextra -Werror -fvisibility=hidden)
   target_link_libraries(reborn_home PRIVATE reborn_home_runtime EGL android log atomic)
   target_link_options(reborn_home PRIVATE "-Wl,--no-undefined" "-Wl,--exclude-libs,ALL" "-Wl,-z,max-page-size=16384")
