@@ -153,7 +153,8 @@ void rh_render_touch_resume(RhRenderSession *s){
         RhRowGeometry *m=&h->geometry[i];int n=h->focus.nColunas[i];
         float x=h->scroll_x[i]+(g->content_right-g->content_x)*.35f;
         int col=m->type==FILEIRA_PALCO?rh_stage_nearest(m,s->state[i].stage.position,n,x):(int)(x/m->step);
-        if(col<0)col=0;if(col>=n)col=n-1;
+        if(col<0)col=0;
+        if(col>=n)col=n-1;
         h->focus.colunaLembrada[i]=col;if(h->focus.fileira==i)h->focus.coluna=col;
         if(m->type==FILEIRA_PALCO)s->state[i].stage.ready=0;
     }
