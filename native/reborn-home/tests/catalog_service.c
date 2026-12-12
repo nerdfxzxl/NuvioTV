@@ -36,6 +36,12 @@ int main(int argc,char **argv){
     assert(rh_render_preview_style(&session,1,type,&preview,1)&&session.home.geometry[1].type==FILEIRA_POSTER);
     assert(active->home_rows[1].geometry.type==FILEIRA_TOP10_NUM);
     assert(rh_render_preview_style(&session,1,active->home_rows[1].geometry.type,&active->configs[1],0)&&session.home.geometry[1].type==FILEIRA_TOP10_NUM);
+    assert(active->rows[1].cards[0].title_flags==3);
+    assert(rh_catalog_action(active,RH_ACTION_TITLE_LIBRARY,1,0,&a));
+    assert(rh_catalog_action(active,RH_ACTION_TITLE_WATCHED,1,0,&a));
+    assert(rh_catalog_action(active,RH_ACTION_TITLE_REFRESH,1,0,&a));
+    assert(!rh_catalog_action(active,RH_ACTION_TITLE_LIBRARY,0,0,&a));
+    assert(!rh_catalog_action(active,RH_ACTION_TITLE_WATCHED,1,5,&a));
     assert(rh_catalog_action(active,RH_ACTION_CW_OPTION,0,2,&a));
     assert(!rh_catalog_action(active,RH_ACTION_CW_OPTION,0,8,&a));
     assert(!rh_catalog_action(active,RH_ACTION_CW_OPTION,1,2,&a));

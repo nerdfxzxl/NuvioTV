@@ -9,6 +9,7 @@ typedef struct {
     char *id,*type,*title,*poster,*backdrop,*logo,*meta,*synopsis;
     int progress,season,episode,remaining_min,rating_tenths,next_up;
     char *air_label;
+    int title_flags;
 } RhServiceCard;
 typedef struct {
     char *key,*title,*catalog_id;
@@ -27,7 +28,8 @@ typedef struct {
     RhItemIdentity *identities;
     RhHomeSnapshot home;
 } RhServiceCatalog;
-typedef enum {RH_ACTION_OPEN=1,RH_ACTION_LONG=2,RH_ACTION_FOCUS=3,RH_ACTION_LOAD=4,RH_ACTION_MORE=5,RH_ACTION_HERO=6,RH_ACTION_FOLDER=7,RH_ACTION_CONTINUE=8,RH_ACTION_SEE_ALL=9,RH_ACTION_STYLE=10,RH_ACTION_HOST=11,RH_ACTION_PREVIEW=12,RH_ACTION_STYLE_APPLY=13,RH_ACTION_CW_OPTION=14} RhServiceActionKind;
+enum {RH_TITLE_SAVED=1,RH_TITLE_SAVED_KNOWN=2,RH_TITLE_WATCHED=4,RH_TITLE_REMOTE_LISTS=8,RH_TITLE_LIBRARY_PENDING=16,RH_TITLE_WATCHED_PENDING=32};
+typedef enum {RH_ACTION_OPEN=1,RH_ACTION_LONG=2,RH_ACTION_FOCUS=3,RH_ACTION_LOAD=4,RH_ACTION_MORE=5,RH_ACTION_HERO=6,RH_ACTION_FOLDER=7,RH_ACTION_CONTINUE=8,RH_ACTION_SEE_ALL=9,RH_ACTION_STYLE=10,RH_ACTION_HOST=11,RH_ACTION_PREVIEW=12,RH_ACTION_STYLE_APPLY=13,RH_ACTION_CW_OPTION=14,RH_ACTION_TITLE_LIBRARY=15,RH_ACTION_TITLE_WATCHED=16,RH_ACTION_TITLE_REFRESH=17} RhServiceActionKind;
 typedef struct {uint64_t epoch,revision;int kind,row,col;} RhServiceAction;
 int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out);
 void rh_catalog_free(RhServiceCatalog *c);

@@ -40,6 +40,9 @@ int main(int argc,char **argv){
     assert(rh_tv_move(63,0,1)==5&&rh_tv_move(63,5,1)==1&&rh_tv_move(63,0,-1)==0);
     RhCardRect opt=rh_ctx_rect((RhCardRect){400,200,200,300},1920,1080,420,400,30);
     assert(opt.x==630&&opt.y==150&&opt.w==420&&opt.h==400);
+    RhCardRect info;assert(rh_ctx_info_rect((RhCardRect){400,200,200,300},1920,1080,&opt,&info));
+    assert(info.x==400&&info.w==500&&opt.x==912);
+    assert(!rh_ctx_info_rect((RhCardRect){10,100,200,300},600,1080,&opt,&info));
     assert(rh_style_index(11)==9&&!rh_style_visible(9)&&!rh_style_visible(10));
     assert(rh_dp_to_milli(126)==1000&&rh_milli_to_dp(1000)==126&&rh_dp_to_milli(340)==2698);
     assert(rh_style_max_dp(16)==340&&rh_style_max_dp(2)==260&&!rh_style_resizable(13));

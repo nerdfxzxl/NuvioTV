@@ -2,6 +2,7 @@ package com.nuvio.tv.nativeui
 
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.stableKey
+import com.nuvio.tv.domain.model.isSeriesLikeType
 import com.nuvio.tv.ui.screens.home.*
 
 /** Only existing HomeViewModel and navigation callbacks perform actions.
@@ -20,6 +21,12 @@ internal class NativeHomeActions(
                 is NativeTarget.Title -> when(a.kind) {
                     NativeActionKind.FOCUS -> viewModel.onItemFocus(t.item)
                     NativeActionKind.LONG -> longPress(t)
+                    NativeActionKind.TITLE_REFRESH -> viewModel.refreshPosterLibraryStatus(t.item)
+                    NativeActionKind.TITLE_LIBRARY -> viewModel.openPosterListPicker(t.item,t.addonBaseUrl)
+                    NativeActionKind.TITLE_WATCHED -> {
+                        if(isSeriesLikeType(t.item.apiType))viewModel.togglePosterSeriesWatched(t.item)
+                        else viewModel.togglePosterMovieWatched(t.item)
+                    }
                     NativeActionKind.OPEN,NativeActionKind.HERO -> {
                         viewModel.beginTrailerHandoff(t.item.id);detail(t.item.id,t.item.apiType,t.addonBaseUrl)
                     }

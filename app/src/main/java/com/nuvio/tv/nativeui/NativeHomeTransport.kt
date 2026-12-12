@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 
-// Wire version RBH5. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
+// Wire version RBH6. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
 internal const val MAX_NATIVE_ROWS = 248
 internal const val MAX_NATIVE_ITEMS = 10000
 internal const val MAX_NATIVE_WIRE = 16 * 1024 * 1024
@@ -54,7 +54,7 @@ internal class NativeArtworkTokens(private val epoch: Long) {
 }
 internal enum class NativeRowKind { CATALOG, CONTINUE, UPCOMING, FOLDER, LOADING }
 internal enum class NativeActionKind(val wire: Int) {
-    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11), PREVIEW(12), STYLE_APPLY(13), CW_OPTION(14)
+    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11), PREVIEW(12), STYLE_APPLY(13), CW_OPTION(14), TITLE_LIBRARY(15), TITLE_WATCHED(16), TITLE_REFRESH(17)
 }
 internal data class NativeAction(val epoch: Long, val revision: Long, val kind: NativeActionKind, val row: Int, val col: Int)
 internal data class NativeCard<T>(
@@ -62,7 +62,7 @@ internal data class NativeCard<T>(
     val poster: String = "", val backdrop: String = "", val logo: String = "",
     val meta: String = "", val synopsis: String = "", val progress: Int = 0,
     val season: Int = 0, val episode: Int = 0,
-    val remainingMinutes:Int=0,val ratingTenths:Int=0,val nextUp:Boolean=false,val airLabel:String=""
+    val remainingMinutes:Int=0,val ratingTenths:Int=0,val nextUp:Boolean=false,val airLabel:String="",val titleFlags:Int=0
 )
 internal data class NativeRow<T, R>(
     val key: String, val title: String, val catalogId: String, val kind: NativeRowKind,
@@ -105,13 +105,15 @@ internal class NativeSnapshot<T,R>(
             NativeActionKind.SEE_ALL -> if ((row.viewAll || row.kind==NativeRowKind.CATALOG) && a.col == row.cards.size) NativeResolved.Row(row.target) else null
             NativeActionKind.FOLDER -> if (row.kind == NativeRowKind.FOLDER) row.cards.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
             NativeActionKind.CONTINUE -> if (row.kind in listOf(NativeRowKind.CONTINUE,NativeRowKind.UPCOMING)) row.cards.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
+            NativeActionKind.TITLE_LIBRARY,NativeActionKind.TITLE_WATCHED,NativeActionKind.TITLE_REFRESH ->
+                if(row.kind==NativeRowKind.CATALOG)row.cards.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
             else -> row.cards.getOrNull(a.col)?.let { NativeResolved.Card(it.target) }
         }
     }
     fun encode(): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeInt(0x52424835)
+            out.writeInt(0x52424836)
             out.writeLong(epoch);out.writeLong(revision)
             out.writeInt(rows.size);out.writeInt(rows.sumOf { it.cards.size });out.writeInt(heroes.size)
             out.writeInt(restoreRow+1);out.writeInt(restoreCol+1)
@@ -124,7 +126,7 @@ internal class NativeSnapshot<T,R>(
                 out.field(c.meta,512);out.field(c.synopsis,2048)
                 out.writeInt(c.progress.coerceIn(0,100));out.writeInt(c.season.coerceIn(0,100000));out.writeInt(c.episode.coerceIn(0,100000))
                 out.writeInt(c.remainingMinutes.coerceIn(0,100000));out.writeInt(c.ratingTenths.coerceIn(0,100))
-                out.writeInt(if(c.nextUp)1 else 0);out.field(c.airLabel,128)
+                out.writeInt(if(c.nextUp)1 else 0);out.field(c.airLabel,128);out.writeInt(c.titleFlags.coerceIn(0,63))
                 require(bytes.size() <= MAX_NATIVE_WIRE)
             }
             rows.forEach { row ->

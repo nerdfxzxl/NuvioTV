@@ -4,7 +4,7 @@ import java.io.File
 fun main(args: Array<String>) {
     val epoch=7L;val art=NativeArtworkTokens(epoch)
     val token=art.register("https://example.invalid/private?token=TEST_SECRET")
-    val a=NativeCard(opaque("A"),"movie","First","detail-A",poster=token)
+    val a=NativeCard(opaque("A"),"movie","First","detail-A",poster=token,titleFlags=3)
     val b=NativeCard(opaque("B"),"series","Second","detail-B",poster=token,season=1,episode=2)
     val row=NativeRow(opaque("catalog"),"Trending","trending",NativeRowKind.CATALOG,"catalog-target",listOf(a,b,a,b,a),style=NativeStyle(0,List(20){if(it==19)1200 else 1000}),viewAll=true)
     val cw=NativeRow("continue_watching","Continue Watching","",NativeRowKind.CONTINUE,"history",listOf(b.copy(remainingMinutes=42,ratingTenths=84)))
@@ -20,6 +20,8 @@ fun main(args: Array<String>) {
     check(owner.resolve(NativeAction(epoch,1,NativeActionKind.SEE_ALL,1,5))==NativeResolved.Row("catalog-target"))
     check(owner.resolve(NativeAction(epoch,1,NativeActionKind.LOAD,2,-1))==NativeResolved.Row("lazy"))
     check(owner.resolve(NativeAction(epoch,1,NativeActionKind.HERO,-1,0))==NativeResolved.Card("detail-A"))
+    check(owner.resolve(NativeAction(epoch,1,NativeActionKind.TITLE_LIBRARY,1,0))==NativeResolved.Card("detail-A"))
+    check(owner.resolve(NativeAction(epoch,1,NativeActionKind.TITLE_WATCHED,0,0))==null)
     check(owner.artwork(epoch,1,token)?.contains("TEST_SECRET")==true)
     owner.begin(8)
     check(owner.resolve(NativeAction(epoch,1,NativeActionKind.OPEN,1,0))==null)

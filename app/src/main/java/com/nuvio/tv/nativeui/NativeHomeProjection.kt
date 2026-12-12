@@ -19,11 +19,22 @@ internal sealed interface NativeRowTarget {
 internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
     styles: Map<String,NativeStyle> = emptyMap(), sortMode:ContinueWatchingSortMode=ContinueWatchingSortMode.DEFAULT): NativeSnapshot<NativeTarget,NativeRowTarget> {
     val art=NativeArtworkTokens(epoch)
+    fun flags(item:MetaPreview):Int {
+        val key=homeItemStatusKey(item.id,item.apiType)
+        var f=0
+        if(state.posterLibraryMembership[key]==true)f=f or 1
+        if(state.posterLibraryMembership.containsKey(key))f=f or 2
+        if(state.movieWatchedStatus[key]==true)f=f or 4
+        if(state.librarySourceMode!=LibrarySourceMode.LOCAL)f=f or 8
+        if(key in state.posterLibraryPending)f=f or 16
+        if(key in state.movieWatchedPending)f=f or 32
+        return f
+    }
     fun title(item: MetaPreview,base: String, occurrence: Int = 0) = NativeCard<NativeTarget>(
         opaque("title|${item.apiType}|${item.id}|$occurrence"),item.apiType,item.name,
         NativeTarget.Title(item,item.sourceAddonBaseUrl ?: base),art.register(item.poster),
         art.register(item.backdropUrl),art.register(item.logo),
-        listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", ")).joinToString(" · "),item.description.orEmpty())
+        listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),item.ageRating).joinToString(" · "),item.description.orEmpty(),titleFlags=flags(item))
     fun rating(value:Float?):Int=(value?.takeIf { it.isFinite()&&it>0 }?.times(10)?.roundToInt()?:0).coerceIn(0,100)
     fun history(item: ContinueWatchingItem): NativeCard<NativeTarget> = when(item) {
         is ContinueWatchingItem.InProgress -> item.progress.let { p ->

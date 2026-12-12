@@ -30,8 +30,8 @@ static int card(Reader *r,RhServiceCard *c,uint32_t magic){
         field(r,&c->meta,512)&&field(r,&c->synopsis,2048)&&number(r,&c->progress,100)&&
         number(r,&c->season,100000)&&number(r,&c->episode,100000);
     if(!ok)return 0;
-    if(magic==0x52424835u)return number(r,&c->remaining_min,100000)&&number(r,&c->rating_tenths,100)&&number(r,&c->next_up,1)&&field(r,&c->air_label,128);
-    return 1;
+    if(magic>=0x52424835u&&!(number(r,&c->remaining_min,100000)&&number(r,&c->rating_tenths,100)&&number(r,&c->next_up,1)&&field(r,&c->air_label,128)))return 0;
+    return magic<0x52424836u||number(r,&c->title_flags,63);
 }
 static void free_card(RhServiceCard *c){
     free(c->id);free(c->type);free(c->title);free(c->poster);free(c->backdrop);free(c->logo);free(c->meta);free(c->synopsis);free(c->air_label);
@@ -52,7 +52,7 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
     if(!data||len>RH_WIRE_MAX)return 0;
     Reader rd={data,len};uint32_t magic;int declared=0;
     RhServiceCatalog *c=calloc(1,sizeof *c);if(!c)return 0;
-    if(!u32(&rd,&magic)||(magic!=0x52424833u&&magic!=0x52424834u&&magic!=0x52424835u)||!u64(&rd,&c->epoch)||!c->epoch||
+    if(!u32(&rd,&magic)||(magic!=0x52424833u&&magic!=0x52424834u&&magic!=0x52424835u&&magic!=0x52424836u)||!u64(&rd,&c->epoch)||!c->epoch||
         !u64(&rd,&c->revision)||!c->revision||!number(&rd,&c->count,RH_HOME_MAX_ROWS)||
         !number(&rd,&declared,RH_HOME_MAX_ITEMS)||!number(&rd,&c->hero_count,RH_HERO_MAX)||
         !number(&rd,&c->restore_row,c->count)||!number(&rd,&c->restore_col,RH_HOME_MAX_ITEMS))goto bad;
@@ -123,7 +123,7 @@ int rh_catalog_prepare(RhServiceCatalog *c,const RhRenderConfig *cfg){
     c->home=(RhHomeSnapshot){c->home_rows,c->count,cfg->geometry.hero_enabled&&c->hero_count>0,c->revision};return 1;
 }
 int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServiceAction *out){
-    if(!c||!out||kind<RH_ACTION_OPEN||(kind>RH_ACTION_STYLE&&kind!=RH_ACTION_CW_OPTION&&kind!=RH_ACTION_STYLE_APPLY))return 0;
+    if(!c||!out||kind<RH_ACTION_OPEN||(kind>RH_ACTION_STYLE&&kind!=RH_ACTION_CW_OPTION&&kind!=RH_ACTION_STYLE_APPLY&&kind!=RH_ACTION_TITLE_LIBRARY&&kind!=RH_ACTION_TITLE_WATCHED&&kind!=RH_ACTION_TITLE_REFRESH))return 0;
     if(kind==RH_ACTION_HERO||(kind==RH_ACTION_FOCUS&&row==-1)){if(row!=-1||col<0||col>=c->hero_count)return 0;}
     else {
         if(row<0||row>=c->count)return 0;
@@ -141,6 +141,7 @@ int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServi
             if(col<0||col/8>=r->count||col%8>4||(r->kind!=RH_ROW_CONTINUE&&r->kind!=RH_ROW_UPCOMING))return 0;
         }
         else if(col<0||col>=r->count)return 0;
+        else if((kind==RH_ACTION_TITLE_LIBRARY||kind==RH_ACTION_TITLE_WATCHED||kind==RH_ACTION_TITLE_REFRESH)&&r->kind!=RH_ROW_CATALOG)return 0;
         else if(kind==RH_ACTION_FOLDER&&r->kind!=RH_ROW_FOLDER)return 0;
         else if(kind==RH_ACTION_CONTINUE&&r->kind!=RH_ROW_CONTINUE&&r->kind!=RH_ROW_UPCOMING)return 0;
         else if(kind==RH_ACTION_STYLE&&r->kind!=RH_ROW_CATALOG&&r->kind!=RH_ROW_FOLDER)return 0;

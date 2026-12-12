@@ -328,7 +328,15 @@ static void numeral(RhRuntime *r,const RhRenderCard *card,float alpha){
 static void row_sink(void *user,const RhRenderRow *row){
     RhRuntime *r=user;const RhGeometry *g=&r->session.config.geometry;
     const RhServiceRow *s=&r->active->rows[row->row];
-    label(r,s->title,TXT_ROW_TITULO,g->content_x,row->y,g->content_right-g->content_x,row->alpha);
+    float k=roundf(anim_clamp(row->focus,0,1)*7.f)/7.f;
+    unsigned cr=168+(unsigned)(77*k+.5f),cg=173+(unsigned)(73*k+.5f),cb=181+(unsigned)(68*k+.5f);
+    float maxw=r->session.config.mobile&&g->height>g->width?g->content_right-g->content_x-76:g->width-g->content_x-180;
+    RhTextLine title=rh_text_line(r->text,TXT_ROW_TITULO,s->title,1,(cr<<16)|(cg<<8)|cb);
+    if(title.tex&&maxw>0){
+        rh_gl_clip(&r->gl,g->content_x,row->y,maxw,title.h);
+        (void)rh_text_draw(r->text,title,g->content_x,row->y,row->alpha);
+        rh_gl_unclip();
+    }
     if(row->type==FILEIRA_TOP10_NUM)(void)rank_alpha(r,row->row);
     if(row->type==FILEIRA_LINHA_TEMPO)timeline(r,row);
     if(row->type==FILEIRA_PALCO)stage_panel(r,row);
@@ -432,8 +440,16 @@ static void card_sink(void *user,const RhRenderCard *card){
     if(card->focused&&row->kind==RH_ROW_CATALOG&&row->view_all&&card->col>=row->count-5)
         request_page(r,RH_ACTION_MORE,card->row);
     if(card->view_all){
-        solid(r,q,radius,.13f,alpha);
-        label(r,"See all",TXT_BODY,q.x+16,q.y+16,q.w-32,alpha);
+        float f=card->focus,lum=(card->type==FILEIRA_PALCO?.035f:.06f)+.10f*f;
+        solid(r,q,radius,1,lum*alpha);
+        if(card->type!=FILEIRA_PALCO){
+            RhGlDraw border=draw(q,GFX_ANEL,(.12f+.70f*f)*alpha,radius);border.par[0]=2.f/q.h;(void)rh_gl_draw(&r->gl,&border);
+        }
+        RhTextLine arrow=rh_text_line(r->text,TXT_TITULO2,"\xe2\x86\x92",1,0xecedf2);
+        RhTextLine caption=rh_text_line(r->text,TXT_ROW_TITULO,"See all",1,f>.5f?0xffffff:0xbec2cb);
+        float by=q.y+(q.h-arrow.h-14-caption.h)*.5f;
+        if(arrow.tex)(void)rh_text_draw(r->text,arrow,q.x+(q.w-arrow.w)*.5f,by,.95f*alpha);
+        if(caption.tex)(void)rh_text_draw(r->text,caption,q.x+(q.w-caption.w)*.5f,by+arrow.h+14,alpha);
     } else {
         const RhServiceCard *s=&row->cards[card->col];
         if(card->type==FILEIRA_REDONDA){round_card(r,s,q,card->focus,alpha);return;}
@@ -789,7 +805,7 @@ static void menu_draw(RhRuntime *r){
 }
 /* Native context island: real framebuffer glass, original Legacy geometry,
  * stable card identity across catalog publication; Android owns actual actions. */
-enum {CTX_DETAILS,CTX_TITLE_OPTIONS,CTX_ROW_STYLE,CTX_RESUME,CTX_RESTART,CTX_STREAM,CTX_WATCHED,CTX_INSTANT};
+enum {CTX_DETAILS,CTX_TITLE_OPTIONS,CTX_ROW_STYLE,CTX_RESUME,CTX_RESTART,CTX_STREAM,CTX_WATCHED,CTX_INSTANT,CTX_TITLE_HISTORY};
 static int context_valid(RhRuntime *r){
     return r->active&&r->ctx_row>=0&&r->ctx_row<r->active->count&&r->ctx_col>=0&&r->ctx_col<r->active->rows[r->ctx_row].count;
 }
@@ -879,7 +895,9 @@ static int context_open(RhRuntime *r,int row,int col){
     r->ctx_base_style=rh_style_visible(s->preference)?s->preference:0;r->ctx_style=r->ctx_base_style;
     memcpy(r->ctx_sizes,s->style_sizes,sizeof r->ctx_sizes);
     memset(r->ctx_focus_a,0,sizeof r->ctx_focus_a);
-    r->menu_open=r->clock_focus=r->pointer_inertia=0;r->preview_row=-3;return 1;
+    r->menu_open=r->clock_focus=r->pointer_inertia=0;r->preview_row=-3;
+    if(s->kind==RH_ROW_CATALOG)(void)rh_runtime_request(r,RH_ACTION_TITLE_REFRESH,row,col);
+    return 1;
 }
 static void context_rebind(RhRuntime *r){
     if(!r->ctx_open)return;
@@ -904,6 +922,7 @@ static int context_options(RhRuntime *r,int ops[8]){
         ops[n++]=CTX_DETAILS;
         if(s->kind==RH_ROW_CATALOG)ops[n++]=CTX_TITLE_OPTIONS;
         ops[n++]=CTX_ROW_STYLE;ops[n++]=CTX_INSTANT;
+        if(s->kind==RH_ROW_CATALOG)ops[n++]=CTX_TITLE_HISTORY;
     }
     return n;
 }
@@ -936,7 +955,12 @@ static int context_activate(RhRuntime *r,int held){
         if(r->cb.action)r->cb.action(r->cb.user,&a);
         return 1;
     }
+    int flags=s->cards[col].title_flags;
+    if(op==CTX_TITLE_OPTIONS&&(flags&RH_TITLE_LIBRARY_PENDING))return 0;
+    if(op==CTX_TITLE_HISTORY&&(flags&RH_TITLE_WATCHED_PENDING))return 0;
     context_close(r);
+    if(op==CTX_TITLE_OPTIONS)return rh_runtime_request(r,RH_ACTION_TITLE_LIBRARY,row,col);
+    if(op==CTX_TITLE_HISTORY)return rh_runtime_request(r,RH_ACTION_TITLE_WATCHED,row,col);
     if(s->kind==RH_ROW_CONTINUE||s->kind==RH_ROW_UPCOMING){
         int sub=op==CTX_RESUME?0:op==CTX_RESTART?1:op==CTX_DETAILS?2:op==CTX_STREAM?3:4;
         return rh_runtime_request(r,RH_ACTION_CW_OPTION,row,col*8+sub);
@@ -1056,6 +1080,21 @@ static void context_size_draw(RhRuntime *r,float a){
     context_hit(r,reset,0);context_hit(r,(RhCardRect){q.x+16,y-28,64,64},1);context_hit(r,(RhCardRect){q.x+w-80,y-28,64,64},2);
     context_hit(r,r->ctx_track,3);context_hit(r,(RhCardRect){q.x,q.y+h-40,q.w,40},4);
 }
+static const char *context_name(RhRuntime *r,const RhServiceCard *c,int op){
+    static const char *names[]={"Go to details","Save / remove","Row style","Resume","Start from beginning","Choose stream","Mark as watched","Instant focus: Off","Mark as watched"};
+    int flags=c->title_flags;
+    if(op==CTX_TITLE_OPTIONS){
+        if(flags&RH_TITLE_LIBRARY_PENDING)return "Updating library...";
+        if(flags&RH_TITLE_REMOTE_LISTS)return "Manage lists";
+        if(flags&RH_TITLE_SAVED_KNOWN)return flags&RH_TITLE_SAVED?"Remove from library":"Save to library";
+    }
+    if(op==CTX_TITLE_HISTORY){
+        if(flags&RH_TITLE_WATCHED_PENDING)return "Updating history...";
+        if(flags&RH_TITLE_WATCHED)return "Mark as unwatched";
+    }
+    if(op==CTX_INSTANT&&r->session.config.instant)return "Instant focus: On";
+    return names[op];
+}
 static void context_draw(RhRuntime *r){
     if(!r->ctx_open||!context_valid(r))return;
     const RhGeometry *g=&r->session.config.geometry;
@@ -1069,11 +1108,10 @@ static void context_draw(RhRuntime *r){
         return;
     }
     int ops[8],n=context_options(r,ops);
-    static const char *names[]={"Go to details","Title options","Row style","Resume","Start from beginning","Choose stream","Mark as watched","Instant focus: Off"};
-    static const int icons[]={0,3,1,4,6,5,2,9};
+    static const int icons[]={0,3,1,4,6,5,2,9,2};
     float w=RH_CTX_W;
     for(int i=0;i<n;i++){
-        RhTextLine l=rh_text_line(r->text,TXT_PG_ROTULO,names[ops[i]],1,0xf3f2ef);
+        RhTextLine l=rh_text_line(r->text,TXT_PG_ROTULO,context_name(r,c,ops[i]),1,0xf3f2ef);
         w=fmaxf(w,l.w+2*RH_CTX_PAD+84);
     }
     w=fminf(w,600);float h=2*RH_CTX_PAD+RH_CTX_HEADER+n*(RH_CTX_LINE+RH_CTX_GAP);
@@ -1105,7 +1143,7 @@ static void context_draw(RhRuntime *r){
         if(f>.01f)solid(r,p,p.h*.5f,1,.14f*f*a);
         float lum=(.72f+.28f*f)*a;
         context_icon(r,icons[ops[i]],(RhCardRect){p.x+20,p.y+(p.h-24)*.5f,24,24},.95f,lum);
-        const char *name=ops[i]==CTX_INSTANT&&r->session.config.instant?"Instant focus: On":names[ops[i]];
+        const char *name=context_name(r,c,ops[i]);
         context_ink(r,name,TXT_PG_ROTULO,p.x+62,p.y+p.h*.5f,p.w-82,0xf3f2ef,lum);context_hit(r,p,i);
     }
 }
