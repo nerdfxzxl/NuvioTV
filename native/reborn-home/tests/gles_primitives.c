@@ -61,6 +61,17 @@ int main(void){
         assert(rh_gl_draw(&gl,&d));assert(rh_gl_glass(&gl,32,40,64,48,18,.20f,1,1,1));
         assert(frame==1?gl.glass_reuses==1&&gl.glass_passes==0:gl.glass_captures==1&&gl.glass_passes==3);
     }
+    RhGles gov={0};gov.glass_frosted=1;gov.glass_area=300000;
+    for(int i=0;i<600;i++)rh_gl_govern_glass(&gov,30,16.666);
+    assert(gov.gov_trial&&gov.gov_degraded);
+    gov.glass_frosted=0;gov.glass_flat=1;
+    for(int i=0;i<150;i++)rh_gl_govern_glass(&gov,18,16.666);
+    assert(gov.gov_done&&gov.gov_degraded&&!gov.gov_trial);
+    RhGles slow={0};slow.glass_frosted=1;
+    for(int i=0;i<600;i++)rh_gl_govern_glass(&slow,30,16.666);
+    slow.glass_frosted=0;slow.glass_flat=1;
+    for(int i=0;i<150;i++)rh_gl_govern_glass(&slow,29,16.666);
+    assert(slow.gov_done&&!slow.gov_degraded);
     glDeleteTextures(1,&tex);rh_gl_destroy(&gl);
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
     eglDestroyContext(display,ctx);eglDestroySurface(display,surface);eglTerminate(display);

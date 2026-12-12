@@ -81,6 +81,7 @@ void rh_gl_begin(RhGles *g,int w,int h,float lw,float lh){
     g->width=w;g->height=h;g->logical_w=lw;g->logical_h=lh;
     g->mode=-1;g->texture=0;g->blend=1;g->draws=g->program_changes=g->texture_binds=0;
     g->glass_passes=g->glass_captures=g->glass_reuses=0;g->scene_tracked=0;
+    g->glass_frosted=g->glass_flat=0;g->glass_area=0;
     glViewport(0,0,w,h);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
     glBindBuffer(GL_ARRAY_BUFFER,g->vbo);glEnableVertexAttribArray(0);
     glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,(const void *)0);
@@ -315,12 +316,40 @@ static GLuint glass_capture(RhGles *g,float x,float y,float w,float h){
     g->mode=-1;g->blend=blend;g->texture=~(GLuint)0;
     return result;
 }
+/* Legacy gfx.c governor: four comparable 150-frame slow windows, then one
+ * controlled smoked-glass trial. Retain degradation only if mean cost improves
+ * by 20%; a changed workload cancels the trial. Never benchmark absent glass. */
+void rh_gl_govern_glass(RhGles *g,double ms,double target_ms){
+    if(!g||g->gov_done||ms<=0||ms>250||target_ms<=0)return;
+    if(g->gov_trial?g->glass_flat==0:(g->gov_degraded||g->glass_frosted==0))return;
+    int area=(int)fmin(63,g->glass_area/250000.0);
+    int sig=(int)(g->glass_frosted+g->glass_flat)*64+area;
+    if(!g->gov_n)g->gov_sig=sig;else g->gov_changed+=sig!=g->gov_sig;
+    g->gov_n++;g->gov_sum+=ms;g->gov_slow+=ms>target_ms*1.5;
+    if(g->gov_n<150)return;
+    int comparable=g->gov_changed<=15;
+    if(g->gov_trial){
+        g->gov_trial=0;g->gov_done=1;
+        g->gov_degraded=comparable&&g->gov_sig==g->gov_base_sig&&g->gov_sum/g->gov_n<g->gov_base*.8;
+    }else if(!comparable)g->gov_consecutive=0;
+    else{
+        if(g->gov_sig!=g->gov_base_sig)g->gov_consecutive=0;
+        g->gov_base_sig=g->gov_sig;
+        g->gov_consecutive=g->gov_slow*5>=g->gov_n?g->gov_consecutive+1:0;
+        g->gov_base=g->gov_sum/g->gov_n;
+        if(g->gov_consecutive>=4)g->gov_degraded=g->gov_trial=1;
+    }
+    g->gov_n=g->gov_slow=g->gov_changed=0;g->gov_sum=0;
+}
 int rh_gl_glass(RhGles *g,float x,float y,float w,float h,float radius,float tint,float alpha,int bar,int frost){
     if(!g||w<=0||h<=0||alpha<=.001f||g->width<=0||g->height<=0)return 0;
     if(x>=g->logical_w||y>=g->logical_h||x+w<=0||y+h<=0)return 1;
     RhGlDraw d={0};d.mode=GFX_VIDRO;d.x=x;d.y=y;d.w=w;d.h=h;d.radius=radius;d.color[3]=alpha;d.glass_bar=bar;d.glass_tint=tint;
-    if(frost)d.texture=glass_capture(g,x,y,w,h);
-    return rh_gl_draw(g,&d);
+    if(frost&&!g->gov_degraded)d.texture=glass_capture(g,x,y,w,h);
+    int ok=rh_gl_draw(g,&d);
+    if(ok){if(d.texture)g->glass_frosted++;else if(frost)g->glass_flat++;
+        if(frost)g->glass_area+=(double)w*h*g->width*g->height/(g->logical_w*g->logical_h);}
+    return ok;
 }
 
 /* Android MediaCodec -> SurfaceTexture -> external GL texture. Only a

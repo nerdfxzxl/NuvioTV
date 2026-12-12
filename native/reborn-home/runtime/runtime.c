@@ -676,19 +676,8 @@ static void hero(RhRuntime *r,uint32_t now){
     if(h->hero_focus&&!sliding)hero_points(r,g->width-g->content_x,copy.action+NV_HERO_BOTAO_COMPACTO_H*.5f,n,current,copyAlpha);
 }
 void rh_runtime_menu_mask(RhRuntime *r,int mask){if(r){r->cw_manual=!!(mask&128);r->menu_mask=mask&127;if(r->menu_index<7&&!(r->menu_mask&(1<<r->menu_index)))r->menu_index=0;}}
-/* Legacy moves the collection named Streaming to a dedicated sidebar
- * section. Android keeps its source row for stable action resolution. */
-static int streaming_row(const RhRuntime *r){
-    if(!r->active)return -1;
-    for(int i=0;i<r->active->count;i++){
-        const RhServiceRow *s=&r->active->rows[i];
-        if(s->kind==RH_ROW_FOLDER&&s->count>0&&!strcasecmp(s->title,"Streaming"))return i;
-    }
-    return -1;
-}
-static int streaming_count(const RhRuntime *r){
-    int row=streaming_row(r);return row<0?0:r->active->rows[row].count;
-}
+/* Legacy Dynamic layout moves Streaming folders out of the Home catalogue. */
+static int streaming_count(const RhRuntime *r){return r->active?r->active->streaming_count:0;}
 static int menu_move(const RhRuntime *r,int delta){
     int cur=r->menu_index,n=streaming_count(r);
     if(cur>=7){
@@ -703,9 +692,9 @@ static void menu_open(RhRuntime *r){r->menu_open=1;r->menu_index=0;r->clock_focu
 static int menu_select(RhRuntime *r,int id){
     if(!r->active||id<0)return 0;
     if(id>=7){
-        int row=streaming_row(r),col=id-7;
-        if(row<0||col>=r->active->rows[row].count)return 0;
-        r->menu_open=0;return rh_runtime_request(r,RH_ACTION_FOLDER,row,col);
+        int col=id-7;
+        if(col<0||col>=streaming_count(r))return 0;
+        r->menu_open=0;return rh_runtime_request(r,RH_ACTION_FOLDER,-2,col);
     }
     if(!(r->menu_mask&(1<<id)))return 0;
     r->menu_open=0;
@@ -779,7 +768,7 @@ static void menu_draw(RhRuntime *r){
         r->menu_focus[i]=reduced?f:anim_mola(r->menu_focus[i],f,dt,f>r->menu_focus[i]?NV_MOLA_FOCO:60);
     }
     float ys[7],base=rh_tv_layout(r->menu_mask,ys);
-    int sr=streaming_row(r),sn=streaming_count(r);
+    int sn=streaming_count(r);
     if(r->menu_index>=7+sn)r->menu_index=4;
     int expanded=r->menu_index>=7;
     float section=base-RH_TV_PAD_BASE,total=base+(sn?(expanded?RH_TV_STREAM_HEADER+sn*RH_TV_LINHA_H:RH_TV_STREAM_HINT):0);
@@ -838,7 +827,7 @@ static void menu_draw(RhRuntime *r){
         }
         if(r->menu_open&&q.y>=Q.y-1&&q.y+q.h<=Q.y+Q.h+1&&q.y+q.h<=R.y+R.h+1&& (id!=6||(r->menu_mask&64)))menu_hit(r,q,id);
     }
-    if(sn&&sr>=0){
+    if(sn){
         float hx=Q.x+RH_TV_PAD_X*scale,hw=Q.w-2*RH_TV_PAD_X*scale;
         float hy=top+(section+(expanded?RH_TV_STREAM_HEADER:RH_TV_STREAM_HINT)*.5f)*scale;
         menu_label(r,expanded?"Streaming":"↓ Streaming",TXT_BODY,hx,hy,hw,scale,0xc8c8c8,ac);
@@ -849,7 +838,7 @@ static void menu_draw(RhRuntime *r){
             if(q.y+q.h<Q.y||q.y>Q.y+Q.h)continue;
             float f=r->menu_index==i+7?1:0;
             if(f>0)solid(r,q,q.h*.5f,.98f,ac);
-            const RhServiceCard *card=&r->active->rows[sr].cards[i];
+            const RhServiceCard *card=&r->active->streaming[i];
             float cx=q.x+RH_TV_COL_CX*scale,d=48*scale,tx=q.x+RH_TV_ROT_X*scale;
             RhArtTexture t=rh_art_request(r->art,card->poster,0,5);
             if(t.tex){RhGlDraw art=draw((RhCardRect){cx-d*.5f,cy-d*.5f,d,d},GFX_AVATAR,ac,0);art.texture=t.tex;art.texture_aspect=t.w/(float)t.h;(void)rh_gl_draw(&r->gl,&art);}
@@ -1359,6 +1348,8 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
         r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
     }
     const RhGeometry *g=&r->session.config.geometry;
+    /* dt describes the previous presented frame; counters still refer to it. */
+    rh_gl_govern_glass(&r->gl,dt*1000.0,1000.0/60.0);
     rh_gl_begin(&r->gl,w,h,g->width,g->height);
     glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);rh_gl_track_black_scene(&r->gl);
     rh_art_begin(r->art,now);rh_text_begin(r->text);

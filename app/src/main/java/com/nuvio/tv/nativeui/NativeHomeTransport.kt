@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 
-// Wire version RBH6. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
+// Wire version RBH7. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
 internal const val MAX_NATIVE_ROWS = 248
 internal const val MAX_NATIVE_ITEMS = 10000
 internal const val MAX_NATIVE_WIRE = 16 * 1024 * 1024
@@ -76,13 +76,15 @@ internal sealed interface NativeResolved<out T, out R> {
 internal class NativeSnapshot<T,R>(
     val epoch: Long, val revision: Long, rows: List<NativeRow<T,R>>,
     heroes: List<NativeCard<T>>, val artwork: NativeArtworkTokens,
-    val restoreRow: Int = -1, val restoreCol: Int = -1
+    val restoreRow: Int = -1, val restoreCol: Int = -1,
+    streaming: List<NativeCard<T>> = emptyList()
 ) {
     val rows = rows.map { it.copy(cards = it.cards.toList(), style = it.style.copy(sizes = it.style.sizes.toList())) }
     val heroes = heroes.toList()
+    val streaming = streaming.toList()
     init {
         require(epoch > 0 && revision > 0 && this.rows.size <= MAX_NATIVE_ROWS && heroes.size <= 6)
-        require(this.rows.sumOf { it.cards.size } <= MAX_NATIVE_ITEMS)
+        require(this.rows.sumOf { it.cards.size } + this.streaming.size <= MAX_NATIVE_ITEMS)
         require(this.rows.map { it.key }.distinct().size == this.rows.size)
         require((restoreRow == -1 && restoreCol == -1) || this.rows.getOrNull(restoreRow)?.cards?.getOrNull(restoreCol) != null)
     }
@@ -92,12 +94,13 @@ internal class NativeSnapshot<T,R>(
         if(row<0)return this
         val col=rows[row].cards.indexOfFirst { it.id==cardKey }.takeIf { it>=0 }
             ?: fallback.coerceIn(0,rows[row].cards.lastIndex)
-        return NativeSnapshot(epoch,revision,rows,heroes,artwork,row,col)
+        return NativeSnapshot(epoch,revision,rows,heroes,artwork,row,col,streaming)
     }
     fun resolve(a: NativeAction): NativeResolved<T,R>? {
         if (a.epoch != epoch || a.revision != revision) return null
         if (a.kind == NativeActionKind.HERO || (a.kind==NativeActionKind.FOCUS && a.row==-1))
             return if (a.row == -1) heroes.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
+        if(a.row == -2) return if(a.kind == NativeActionKind.FOLDER) streaming.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
         val row = rows.getOrNull(a.row) ?: return null
         return when (a.kind) {
             NativeActionKind.LOAD -> if (row.kind == NativeRowKind.LOADING && a.col == -1) NativeResolved.Row(row.target) else null
@@ -113,7 +116,7 @@ internal class NativeSnapshot<T,R>(
     fun encode(): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeInt(0x52424836)
+            out.writeInt(0x52424837)
             out.writeLong(epoch);out.writeLong(revision)
             out.writeInt(rows.size);out.writeInt(rows.sumOf { it.cards.size });out.writeInt(heroes.size)
             out.writeInt(restoreRow+1);out.writeInt(restoreCol+1)
@@ -138,6 +141,7 @@ internal class NativeSnapshot<T,R>(
                 row.cards.forEach(::card)
             }
             heroes.forEach(::card)
+            out.writeInt(streaming.size);streaming.forEach(::card)
         }
         return bytes.toByteArray().also { require(it.size <= MAX_NATIVE_WIRE) }
     }

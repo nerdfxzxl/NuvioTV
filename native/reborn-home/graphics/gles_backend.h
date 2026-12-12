@@ -19,6 +19,9 @@ typedef struct {
     uint64_t scene_hash,glass_hash,texture_epoch;
     int glass_valid,scene_tracked;
     float glass_region[4];
+    unsigned glass_frosted,glass_flat;
+    double glass_area,gov_sum,gov_base;
+    int gov_n,gov_slow,gov_consecutive,gov_degraded,gov_trial,gov_done,gov_sig,gov_base_sig,gov_changed;
     GLuint video_program;int video_failed;
     int mode,blend,width,height;
     float logical_w,logical_h;
@@ -34,6 +37,7 @@ typedef struct {
 /* Current context owned by the caller. Destroy before context teardown.
  * This primitive backend supports the modes listed by rh_gl_supported;
  * other original shader strings are retained for subsequent integration. */
+void rh_gl_govern_glass(RhGles *g,double frame_ms,double target_ms);
 int rh_gl_supported(GfxModo mode);
 int rh_gl_init(RhGles *g);
 void rh_gl_destroy(RhGles *g);

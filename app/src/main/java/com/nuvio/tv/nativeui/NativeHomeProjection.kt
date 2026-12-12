@@ -56,6 +56,7 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
     }
     val rows=mutableListOf<NativeRow<NativeTarget,NativeRowTarget>>()
     var remaining=MAX_NATIVE_ITEMS
+    var streaming:List<NativeCard<NativeTarget>> = emptyList()
     fun append(key: String,name: String,catalogId: String,kind: NativeRowKind,target: NativeRowTarget,
         cards: List<NativeCard<NativeTarget>>,shape: Int=0,viewAll: Boolean=false) {
         if(rows.size>=MAX_NATIVE_ROWS || rows.any { it.key==key })return
@@ -89,12 +90,14 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
                         NativeTarget.Folder(c.id,f.id),art.register(f.coverImageUrl),art.register(f.heroBackdropUrl),art.register(f.titleLogoUrl))
                 }
                 val shape=when(c.folders.firstOrNull()?.tileShape) { PosterShape.SQUARE->1;PosterShape.POSTER->2;else->0 }
-                append(opaque("collection_${c.id}"),c.title,"",NativeRowKind.FOLDER,NativeRowTarget.Collection(c.id),cards,shape)
+                if(c.title.equals("Streaming",ignoreCase=true)&&streaming.isEmpty()){
+                    streaming=cards;remaining-=cards.size
+                }else append(opaque("collection_${c.id}"),c.title,"",NativeRowKind.FOLDER,NativeRowTarget.Collection(c.id),cards,shape)
             }
         }
     }
     val heroes=if(state.heroSectionEnabled) state.heroItems.distinctBy { it.apiType to it.id }.take(6).map { title(it,"") } else emptyList()
-    return NativeSnapshot(epoch,revision,rows,heroes,art)
+    return NativeSnapshot(epoch,revision,rows,heroes,art,streaming=streaming)
 }
 
 /** Keep host sort policy (including split/unreleased items), but resolve
