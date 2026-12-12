@@ -102,9 +102,12 @@ internal fun NativeHomeRoute(
             value=null
             val n=returnNotice?.takeIf { it.profile==profile }?:return@produceState
             if(!ready||!cwReady||!uiState.continueWatchingEnabled||System.currentTimeMillis()-n.returned>45_000L)return@produceState
-            val p=kotlinx.coroutines.withTimeoutOrNull(15000L){
-                viewModel.watchProgressRepository.getProgress(n.id,profile).first { it!=null&&it.contentType.equals(n.type,true)&&it.lastWatched>=n.started-5000&&it.lastWatched<=n.returned+120000 }
-            }
+            val p=try {
+                kotlinx.coroutines.withTimeoutOrNull(15000L){
+                    viewModel.watchProgressRepository.getProgress(n.id,profile).first { it!=null&&it.contentType.equals(n.type,true)&&it.lastWatched>=n.started-5000&&it.lastWatched<=n.returned+120000 }
+                }
+            }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+            catch(_:Exception){null}
             if(p!=null&&p.isInProgress()&&!viewModel.watchProgressRepository.isDroppedShow(p.contentId)&&viewModel.profileManager.activeProfileId.value==profile){
                 value=p;delay((n.returned+45_000L-System.currentTimeMillis()).coerceAtLeast(0L));value=null
             }
@@ -214,7 +217,7 @@ internal fun NativeHomeRoute(
             uiState.movieWatchedPending,uiState.librarySourceMode,uiState.customPosterUrlPattern,uiState.customPosterEnabledScreens) {
             Triple(if(cwReady)uiState else uiState.copy(continueWatchingItems=emptyList(),upcomingItems=emptyList()),styles,cwSortMode)
         }
-        val latestProjection by rememberUpdatedState(projection to extras.copy(resume=returnNotice?.takeIf { it.profile==profile },resumeProgress=returnProgress))
+        val latestProjection by rememberUpdatedState(projection to extras.copy(resume=returnNotice?.takeIf { it.profile==profile },resumeProgress=returnProgress?.takeIf { p -> returnNotice?.let { n -> n.profile==profile&&p.contentId==n.id&&p.contentType.equals(n.type,true)&&p.lastWatched>=n.started-5000&&p.lastWatched<=n.returned+120000 }==true }))
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
         val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,uiState.modernLandscapePostersEnabled,
             uiState.focusedPosterBackdropExpandEnabled,instantFocus){

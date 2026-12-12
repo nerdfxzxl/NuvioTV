@@ -70,6 +70,7 @@ internal class NativeHomeService(private val viewModel: HomeViewModel) {
         val target=owner.resolve(a)?:return false
         return actions.dispatch(a,target)
     }
+    fun artwork(e:Long,r:Long,key:String):String?=artworkChoices(e,r,key)?.firstOrNull()?.url
     fun artworkChoices(e:Long,r:Long,key:String):List<NativeArtworkChoice>? =
         if(profile==viewModel.profileManager.activeProfileId.value)owner.artworkChoices(e,r,key) else null
 }
