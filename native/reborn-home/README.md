@@ -101,3 +101,6 @@ Long OK on the clock, or long CH+ on Android, expands the same spring-animated g
 
 ## P1/P2: stable expansion art and Dynamic row fade
 The artwork format is selected using the original row type and the expansion preference, independent of the transient card rectangle, matching Legacy arte_por_formato/portraitExpand. Background fallback distinguishes an actual background from a repeated portrait; valid IMDb IDs can use the same Metahub background path as Legacy, with portrait fallback on unavailable texture. Folder fallback remains cover-first. Draw the already acquired texture rather than scanning the artwork cache twice per card. Apply original smoothstep group opacity and portrait/free-touch fade. Preserve clock state on profile publication reset. Tests cover artwork-format selection and identity-safe background fallback. Physical visual and performance validation still required.
+
+## P1/P2: parent viewport clipping
+The native draw backend now supports nested clip rectangles; text within sidebar/control center and the row viewport intersects the parent clip and restores it rather than disabling scissor after each label. Apply Legacy's Dynamic/portrait/Stage viewport top rule and reject clipped card areas as touch targets. Offscreen GLES test verifies clip intersection and parent restoration. Physical acceptance pending.

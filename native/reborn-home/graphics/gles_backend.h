@@ -20,6 +20,8 @@ typedef struct {
     unsigned glass_passes,glass_captures,glass_reuses;
     uint64_t scene_hash,texture_epoch;
     int scene_tracked;
+    int clip_depth,clip_overflow;
+    int clip_bounds[8][4];
     unsigned glass_frame;
     RhGlassSlot glass_slots[RH_GLASS_SLOTS];
     unsigned glass_frosted,glass_flat;
@@ -49,6 +51,9 @@ void rh_gl_begin(RhGles *g,int width,int height,float logical_w,float logical_h)
 void rh_gl_track_black_scene(RhGles *g);
 void rh_gl_clip(RhGles *g,float x,float y,float w,float h);
 void rh_gl_unclip(void);
+/* Intersect nested local clips with the parent, restoring it on pop. */
+void rh_gl_push_clip(RhGles *g,float x,float y,float w,float h);
+void rh_gl_pop_clip(RhGles *g);
 /* Upload/delete outside the drawing backend invalidates the cached binding. */
 void rh_gl_forget_texture(RhGles *g);
 int rh_gl_draw(RhGles *g,const RhGlDraw *d);

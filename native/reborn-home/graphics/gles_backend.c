@@ -82,7 +82,7 @@ void rh_gl_begin(RhGles *g,int w,int h,float lw,float lh){
     g->width=w;g->height=h;g->logical_w=lw;g->logical_h=lh;
     g->mode=-1;g->texture=0;g->blend=1;g->draws=g->program_changes=g->texture_binds=0;
     g->glass_passes=g->glass_captures=g->glass_reuses=0;g->scene_tracked=0;g->glass_frame++;
-    g->glass_frosted=g->glass_flat=0;g->glass_area=0;
+    g->glass_frosted=g->glass_flat=0;g->glass_area=0;g->clip_depth=g->clip_overflow=0;
     glViewport(0,0,w,h);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
     glBindBuffer(GL_ARRAY_BUFFER,g->vbo);glEnableVertexAttribArray(0);
     glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,(const void *)0);
@@ -111,6 +111,24 @@ void rh_gl_clip(RhGles *g,float x,float y,float w,float h){
     if(g->scene_tracked){int box[4]={l,b,r,t};g->scene_hash=scene_mix(g->scene_hash,box,sizeof box);}
 }
 void rh_gl_unclip(void){glDisable(GL_SCISSOR_TEST);}
+static void clip_bounds(RhGles *g,const int b[4]){
+    glEnable(GL_SCISSOR_TEST);glScissor(b[0],b[1],b[2]>b[0]?b[2]-b[0]:0,b[3]>b[1]?b[3]-b[1]:0);
+    if(g->scene_tracked)g->scene_hash=scene_mix(g->scene_hash,b,4*sizeof(int));
+}
+void rh_gl_push_clip(RhGles *g,float x,float y,float w,float h){
+    if(g->clip_depth>=8){g->clip_overflow++;return;}
+    float sx=g->width/g->logical_w,sy=g->height/g->logical_h;
+    int b[4]={(int)floorf(x*sx),(int)floorf(g->height-(y+h)*sy),(int)ceilf((x+w)*sx),(int)ceilf(g->height-y*sy)};
+    int full[4]={0,0,g->width,g->height};const int *parent=g->clip_depth?g->clip_bounds[g->clip_depth-1]:full;
+    for(int i=0;i<4;i++)b[i]=i<2?(b[i]>parent[i]?b[i]:parent[i]):(b[i]<parent[i]?b[i]:parent[i]);
+    memcpy(g->clip_bounds[g->clip_depth++],b,sizeof b);clip_bounds(g,b);
+}
+void rh_gl_pop_clip(RhGles *g){
+    if(g->clip_overflow){g->clip_overflow--;return;}
+    if(g->clip_depth>0)g->clip_depth--;
+    if(g->clip_depth)clip_bounds(g,g->clip_bounds[g->clip_depth-1]);
+    else glDisable(GL_SCISSOR_TEST);
+}
 void rh_gl_forget_texture(RhGles *g){if(g){g->texture=~(GLuint)0;g->texture_epoch++;for(int i=0;i<RH_GLASS_SLOTS;i++)g->glass_slots[i].valid=0;}}
 /* Pinned Legacy gfx.c vidHash32/vidRuidoPreparar. */
 #define RH_VID_NOISE_N 256

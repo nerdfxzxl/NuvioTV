@@ -26,6 +26,10 @@ int main(void){
     d.mode=GFX_COR;d.radius=0;d.color[0]=0;d.color[2]=1;d.color[3]=.5f;
     assert(rh_gl_draw(&gl,&d));pixel(64,64,p);assert(p[0]>115&&p[0]<140&&p[2]>115&&p[2]<140&&p[3]>250);
     assert(gl.program_changes==1);
+    rh_gl_push_clip(&gl,0,0,64,128);rh_gl_push_clip(&gl,48,32,64,64);
+    GLint sc[4];glGetIntegerv(GL_SCISSOR_BOX,sc);assert(sc[0]==48&&sc[1]==32&&sc[2]==16&&sc[3]==64);
+    rh_gl_pop_clip(&gl);glGetIntegerv(GL_SCISSOR_BOX,sc);assert(glIsEnabled(GL_SCISSOR_TEST)&&sc[0]==0&&sc[2]==64);
+    rh_gl_pop_clip(&gl);assert(!glIsEnabled(GL_SCISSOR_TEST));
     d.mode=GFX_FUNDO_DIN;d.x=d.y=0;d.w=d.h=128;d.color[0]=.5f;d.color[1]=.5f;d.color[2]=.5f;d.color[3]=1;d.focus=.25f;
     assert(rh_gl_draw(&gl,&d));pixel(64,120,p);int top=p[0];pixel(64,8,p);assert(top>100&&p[0]<50);
     GLuint tex;glGenTextures(1,&tex);glBindTexture(GL_TEXTURE_2D,tex);

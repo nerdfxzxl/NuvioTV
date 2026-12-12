@@ -177,19 +177,19 @@ static void label(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,flo
     RhTextLine l=rh_text_line(r->text,style,s,1,0xffffff);
     if(!l.tex)return;
     /* Clip the actual cached line; never stretch glyphs to fit a card. */
-    rh_gl_clip(&r->gl,x,y,width,l.h);(void)rh_text_draw(r->text,l,x,y,alpha);rh_gl_unclip();
+    rh_gl_push_clip(&r->gl,x,y,width,l.h);(void)rh_text_draw(r->text,l,x,y,alpha);rh_gl_pop_clip(&r->gl);
 }
 static const char *first(const char *a,const char *b){return a&&*a?a:b;}
 static void block(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,float w,float h,float alpha){
     if(!s||!*s||w<=0||h<=0||alpha<.004f)return;
     RhTextLine l=rh_text_block(r->text,style,s,1,0xffffff,w);
     if(!l.tex)return;
-    rh_gl_clip(&r->gl,x,y,w,fminf(h,l.h));(void)rh_text_draw(r->text,l,x,y,alpha);rh_gl_unclip();
+    rh_gl_push_clip(&r->gl,x,y,w,fminf(h,l.h));(void)rh_text_draw(r->text,l,x,y,alpha);rh_gl_pop_clip(&r->gl);
 }
 static void centered(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,float w,float alpha){
     RhTextLine l=rh_text_line(r->text,style,s,1,0xffffff);
     if(!l.tex||w<=0)return;
-    rh_gl_clip(&r->gl,x,y,w,l.h);(void)rh_text_draw(r->text,l,x+fmaxf(0,(w-l.w)*.5f),y,alpha);rh_gl_unclip();
+    rh_gl_push_clip(&r->gl,x,y,w,l.h);(void)rh_text_draw(r->text,l,x+fmaxf(0,(w-l.w)*.5f),y,alpha);rh_gl_pop_clip(&r->gl);
 }
 static void logo_or_title(RhRuntime *r,const RhServiceCard *c,float x,float bottom,float w,float h,float alpha,int priority){
     if(w<=0||h<=0)return;
@@ -340,9 +340,9 @@ static void row_sink(void *user,const RhRenderRow *row){
     float maxw=r->session.config.mobile&&g->height>g->width?g->content_right-g->content_x-76:g->width-g->content_x-180;
     RhTextLine title=rh_text_line(r->text,TXT_ROW_TITULO,s->title,1,(cr<<16)|(cg<<8)|cb);
     if(title.tex&&maxw>0){
-        rh_gl_clip(&r->gl,g->content_x,row->y,maxw,title.h);
+        rh_gl_push_clip(&r->gl,g->content_x,row->y,maxw,title.h);
         (void)rh_text_draw(r->text,title,g->content_x,row->y,row->alpha);
-        rh_gl_unclip();
+        rh_gl_pop_clip(&r->gl);
     }
     if(row->type==FILEIRA_TOP10_NUM)(void)rank_alpha(r,row->row);
     if(row->type==FILEIRA_LINHA_TEMPO)timeline(r,row);
@@ -441,7 +441,9 @@ static void card_sink(void *user,const RhRenderCard *card){
         if(card->focused||q.x<left-1)return;
     }
     if(q.x+q.w<0||q.x>g->width||q.y+q.h+NV_TEMPO_FAIXA_H<0||q.y>g->height)return;
-    if(r->hit_count<512){int i=r->hit_count++;r->hits[i].rect=q;r->hits[i].row=card->row;r->hits[i].col=card->col;}
+    int portrait=r->session.config.mobile&&g->height>g->width;
+    float cut=portrait&&!g->hero_enabled?132.f:r->session.stage_split?fmaxf(0,(NV_SHELF_TOP-96.f)*g->anchor_k):0;
+    if(r->hit_count<512&&q.y+q.h>cut){int i=r->hit_count++;RhCardRect visible=q;if(visible.y<cut){visible.h-=cut-visible.y;visible.y=cut;}r->hits[i].rect=visible;r->hits[i].row=card->row;r->hits[i].col=card->col;}
     if(card->type==FILEIRA_TOP10&&r->session.rows[card->row].stacked){stack_card(r,row,q,alpha,card->focus);return;}
     if(card->type==FILEIRA_REDONDA)radius=fminf(q.w,q.h)*.5f;
     if(card->focused&&row->kind==RH_ROW_CATALOG&&row->view_all&&card->col>=row->count-5)
@@ -585,7 +587,7 @@ static RhHeroCopy hero_copy_draw(RhRuntime *r,const RhServiceCard *c,float x,flo
     logo_or_title(r,c,x,p.logo+p.logoHeight,logoW,p.logoHeight,a,5);
     if(*meta){
         RhTextLine l=rh_text_line(r->text,TXT_HERO_META,meta,1,0xb3b3b3);
-        if(l.tex){rh_gl_clip(&r->gl,x,p.meta,width,l.h);(void)rh_text_draw(r->text,l,x,p.meta,a);rh_gl_unclip();}
+        if(l.tex){rh_gl_push_clip(&r->gl,x,p.meta,width,l.h);(void)rh_text_draw(r->text,l,x,p.meta,a);rh_gl_pop_clip(&r->gl);}
     }
     if(*rating){
         RhTextLine mark=rh_text_line(r->text,TXT_CW_BADGE,"IMDb",1,0x101010);
@@ -808,7 +810,7 @@ static void menu_draw(RhRuntime *r){
         if(!r->menu_open&&pa>.5f)menu_hit(r,(RhCardRect){40*scale,P.y,P.x+P.w-40*scale,P.h},-1);
     }
     float ac=anim_clamp((v-.22f)/.70f,0,1);if(ac<=.01f)return;
-    rh_gl_clip(&r->gl,R.x,R.y,R.w,R.h);
+    rh_gl_push_clip(&r->gl,R.x,R.y,R.w,R.h);
     float top=Q.y-r->menu_scroll*scale;
     for(int i=0;i<7;i++){
         int id=rh_tv_order[i];if(ys[id]<0)continue;
@@ -854,7 +856,7 @@ static void menu_draw(RhRuntime *r){
             if(r->menu_open&&q.y>=Q.y&&q.y+q.h<=Q.y+Q.h&&q.y+q.h<=R.y+R.h)menu_hit(r,q,7+i);
         }
     }
-    rh_gl_unclip();
+    rh_gl_pop_clip(&r->gl);
 }
 /* Native context island: real framebuffer glass, original Legacy geometry,
  * stable card identity across catalog publication; Android owns actual actions. */
@@ -1067,8 +1069,8 @@ static void context_icon(RhRuntime *r,int icon,RhCardRect q,float ink,float a){
 static void context_ink(RhRuntime *r,const char *value,TxtEstilo style,float x,float cy,float width,unsigned rgb,float a){
     if(width<=0||!value||!*value)return;
     RhTextLine l=rh_text_line(r->text,style,value,1,rgb);if(!l.tex)return;
-    rh_gl_clip(&r->gl,x,cy-l.h*.5f,width,l.h);
-    (void)rh_text_draw(r->text,l,x,cy-l.h*.5f,a);rh_gl_unclip();
+    rh_gl_push_clip(&r->gl,x,cy-l.h*.5f,width,l.h);
+    (void)rh_text_draw(r->text,l,x,cy-l.h*.5f,a);rh_gl_pop_clip(&r->gl);
 }
 static void context_glass(RhRuntime *r,RhCardRect q,float radius,float a){
     if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,radius,.62f,a,0,1))solid(r,q,radius,.075f,.98f*a);
@@ -1287,9 +1289,9 @@ static void clock_draw(RhRuntime *r){
     }
     /* central_segurar_pintar: clip an accent-colored pill to its progress. */
     if(progress>.001f&&!panel){
-        rh_gl_clip(&r->gl,q.x,q.y,q.w*progress,q.h);
+        rh_gl_push_clip(&r->gl,q.x,q.y,q.w*progress,q.h);
         RhGlDraw fill=draw(q,GFX_COR,alpha,h*.5f);fill.color[0]=((r->profile_color>>16)&255)/255.f;fill.color[1]=((r->profile_color>>8)&255)/255.f;fill.color[2]=(r->profile_color&255)/255.f;
-        (void)rh_gl_draw(&r->gl,&fill);rh_gl_unclip();
+        (void)rh_gl_draw(&r->gl,&fill);rh_gl_pop_clip(&r->gl);
     }
     float content=alpha*anim_clamp((w-line.w)/48,0,1);
     if(!panel&&r->control_alpha<.1f){
@@ -1304,7 +1306,7 @@ static void clock_draw(RhRuntime *r){
     }
     float ca=alpha*r->control_alpha;
     if(ca>.01f&&h>NV_ILHA_H+20&&w>170){
-        rh_gl_clip(&r->gl,q.x,q.y,q.w,q.h);
+        rh_gl_push_clip(&r->gl,q.x,q.y,q.w,q.h);
         RhTextLine header=rh_text_line(r->text,TXT_ILHA_NOME,"Control Center",1,0xffffff);
         if(header.tex)(void)rh_text_draw(r->text,header,q.x+20,q.y+(NV_ILHA_H-header.h)*.5f,ca);
         RhTextLine tm=rh_text_line(r->text,TXT_PG_RELOGIO,value,1,0xffffff);
@@ -1321,7 +1323,7 @@ static void clock_draw(RhRuntime *r){
             if(panel&&tile.y+tile.h<=q.y+q.h)control_hit(r,tile,i);
         }
         if(h>=panel_h-10)menu_label(r,"OK to change  ·  Back to close",TXT_ILHA_APOIO,q.x+20,q.y+panel_h-16,w-40,1,0xc8c8c8,ca);
-        rh_gl_unclip();
+        rh_gl_pop_clip(&r->gl);
     }
 }
 static void gesture_emit(void *user,RhKey key,int down,int repeat);
@@ -1434,7 +1436,13 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
     (void)rh_art_pump(r->art,256u*1024u);
     if(r->active){
         hero(r,now);RhRenderSink sink={row_sink,card_sink};
+        /* Legacy corteFileiras: in Dynamic mode rows normally reach the top.
+         * Portrait without hero reserves its header; Stage/Split use the Modern shelf clip. */
+        int portrait=r->session.config.mobile&&g->height>g->width;
+        float cut=portrait&&!g->hero_enabled?132.f:r->session.stage_split?fmaxf(0,(NV_SHELF_TOP-96.f)*g->anchor_k):0;
+        if(cut>0)rh_gl_push_clip(&r->gl,0,cut,g->width,fmaxf(0,g->height-cut));
         rh_render_frame(&r->session,now,fminf(.05f,fmaxf(0,dt)),&sink,r);
+        if(cut>0)rh_gl_pop_clip(&r->gl);
         context_tick(r,now);menu_draw(r);context_draw(r);clock_draw(r);send_focus(r);
     }
     out->draws=r->gl.draws;return glGetError()==GL_NO_ERROR;
