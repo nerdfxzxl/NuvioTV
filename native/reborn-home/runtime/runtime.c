@@ -332,6 +332,68 @@ static void stack_card(RhRuntime *r,const RhServiceRow *row,RhCardRect q,float a
         (void)rh_gl_draw(&r->gl,&ring);
     }
 }
+/* Legacy continuar.c: original card composition and no empty progress rail.
+ * Presentation data arrives through the existing host snapshot (RBH5). */
+static void cw_line(RhRuntime *r,const char *str,TxtEstilo style,float x,float y,float width,unsigned color,float a){
+    if(width<=0||!str||!*str)return;
+    RhTextLine line=rh_text_line(r->text,style,str,1,color);
+    if(!line.tex)return;
+    /* Use draw quad width to clip texture via parent card scissor; the
+     * label helper handles truncation without changing the outer clip. */
+    if(line.w>width){label(r,str,style,x,y,width,a);return;}
+    (void)rh_text_draw(r->text,line,x,y,a);
+}
+static void cw_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float radius,float a){
+    float scale=q.w/NV_DESTAQUE_W,pad=NV_CW_PAD*scale,width=q.w-2*pad;
+    RhGlDraw veil=draw(q,GFX_BRILHO_TOPO,a*.94f,radius);veil.color[0]=veil.color[1]=veil.color[2]=0;
+    veil.par[0]=.75f;veil.par[1]=.10f;(void)rh_gl_draw(&r->gl,&veil);
+    char badge[160]={0};
+    if(s->next_up){if(s->air_label&&*s->air_label)snprintf(badge,sizeof badge,"%s",s->air_label);else snprintf(badge,sizeof badge,"Next up");}
+    else if(s->remaining_min>0){
+        int hh=s->remaining_min/60,mm=s->remaining_min%60;
+        if(hh&&mm)snprintf(badge,sizeof badge,"%dh %dmin left",hh,mm);
+        else if(hh)snprintf(badge,sizeof badge,"%dh left",hh);
+        else snprintf(badge,sizeof badge,"%dmin left",mm);
+    }
+    if(*badge){
+        RhTextLine l=rh_text_line(r->text,TXT_CW_BADGE,badge,1,0xf5f5f7);
+        float bw=l.w+2*NV_CW_BADGE_PAD_X*scale,bh=l.h+2*NV_CW_BADGE_PAD_Y*scale;
+        if(l.tex&&bw<=width){
+            RhCardRect b={q.x+q.w-pad-bw,q.y+pad,bw,bh};
+            solid(r,b,NV_CW_BADGE_RADIUS*scale,.09f,.88f*a);
+            (void)rh_text_draw(r->text,l,b.x+(bw-l.w)*.5f,b.y+(bh-l.h)*.5f,a);
+        }
+    }
+    int series=!strcmp(s->type,"series")&&s->episode>0;
+    float base=q.y+q.h-30*scale;
+    RhTextLine title=rh_text_line(r->text,TXT_CW_TITULO,s->title,1,0xf7f8fa);
+    RhTextLine episode=rh_text_line(r->text,TXT_CW_META,series?s->meta:"",1,0xe6e8ee);
+    char rating[16];snprintf(rating,sizeof rating,"%d.%d",s->rating_tenths/10,s->rating_tenths%10);
+    RhTextLine mark=rh_text_line(r->text,TXT_CW_BADGE,"IMDb",1,0x101010);
+    RhTextLine value=rh_text_line(r->text,TXT_CW_BADGE,rating,1,0xf5f5f7);
+    float bw=s->rating_tenths>0&&mark.tex&&value.tex?mark.w+12+value.w+10:0;
+    if(bw>width*.45f)bw=0;
+    float freew=fmaxf(40,width-(bw>0?bw+16*scale:0));
+    if(series&&s->meta&&*s->meta){
+        base-=episode.h;cw_line(r,s->meta,TXT_CW_META,q.x+pad,base,freew,0xe6e8ee,a);base-=4*scale;
+    }
+    if(bw>0){
+        float bh=mark.h+8;RhCardRect b={q.x+q.w-pad-bw,base-bh,mark.w+12,bh};
+        RhGlDraw d=draw(b,GFX_COR,a,5);d.color[0]=.96f;d.color[1]=.77f;d.color[2]=.13f;(void)rh_gl_draw(&r->gl,&d);
+        (void)rh_text_draw(r->text,mark,b.x+6,b.y+(bh-mark.h)*.5f,a);
+        (void)rh_text_draw(r->text,value,b.x+b.w+10,b.y+(bh-value.h)*.5f,a);
+    }
+    base-=title.h;cw_line(r,s->title,TXT_CW_TITULO,q.x+pad,base,freew,0xf7f8fa,a);
+    if(series){
+        char ep[80];snprintf(ep,sizeof ep,"Season %d · Episode %d",s->season,s->episode);
+        RhTextLine l=rh_text_line(r->text,TXT_CW_META,ep,1,0xe6e8ee);
+        cw_line(r,ep,TXT_CW_META,q.x+pad,base-l.h-4*scale,freew,0xe6e8ee,a);
+    }
+    if(s->progress>0){
+        float bh=NV_CW_BAR_H*scale,bw2=fmaxf(bh,width*s->progress/100.f);
+        solid(r,(RhCardRect){q.x+pad,q.y+q.h-NV_CW_BAR_BOTTOM*scale-bh,bw2,bh},bh*.5f,.98f,.98f*a);
+    }
+}
 static void card_sink(void *user,const RhRenderCard *card){
     RhRuntime *r=user;const RhServiceRow *row=&r->active->rows[card->row];
     RhCardRect q=card->rect;float radius=r->radius,alpha=card->alpha;
@@ -396,14 +458,16 @@ static void card_sink(void *user,const RhRenderCard *card){
             logo_or_title(r,s,q.x+pad,q.y+q.h*.48f,tw,q.h*.28f,alpha,card->focused?3:1);
             label(r,s->meta,TXT_HERO_META,q.x+pad,q.y+q.h*.54f,tw,alpha);
             block(r,s->synopsis,TXT_HERO_SIN,q.x+pad,q.y+q.h*.65f,tw,q.h*.24f,alpha*.95f);
-        }else if(row->kind==RH_ROW_CONTINUE||row->kind==RH_ROW_UPCOMING||wide){
+        }else if(row->kind==RH_ROW_CONTINUE||row->kind==RH_ROW_UPCOMING){
+            cw_card(r,s,q,radius,alpha);
+        }else if(wide){
             RhGlDraw d=draw(q,GFX_VEU_CARD,alpha,radius);d.color[0]=d.color[1]=d.color[2]=0;
             (void)rh_gl_draw(&r->gl,&d);
             if(expandable&&card->open>.15f)logo_or_title(r,s,q.x+q.w*.055f,q.y+q.h*.86f,q.w*.42f,q.h*.31f,alpha,3);
             else label(r,s->title,TXT_BODY,q.x+16,q.y+q.h-48,q.w-32,alpha);
         } else if(r->session.config.geometry.poster_labels)
             label(r,s->title,TXT_CAPTION,q.x,q.y+q.h+8,q.w,alpha);
-        if(s->progress>0){
+        if(s->progress>0&&row->kind!=RH_ROW_CONTINUE&&row->kind!=RH_ROW_UPCOMING){
             solid(r,(RhCardRect){q.x+8,q.y+q.h-12,q.w-16,4},2,.35f,alpha);
             solid(r,(RhCardRect){q.x+8,q.y+q.h-12,(q.w-16)*s->progress/100.f,4},2,1,alpha);
         }

@@ -30,12 +30,12 @@ internal class NativeHomeService(private val viewModel: HomeViewModel) {
         val encoded=snapshot.encode()
         return if(owner.offer(snapshot))encoded else null
     }
-    suspend fun prepare(profileId:Int,state:HomeUiState,styles:Map<String,NativeStyle>):ByteArray? {
+    suspend fun prepare(profileId:Int,state:HomeUiState,styles:Map<String,NativeStyle>,sortMode:com.nuvio.tv.domain.model.ContinueWatchingSortMode=com.nuvio.tv.domain.model.ContinueWatchingSortMode.DEFAULT):ByteArray? {
         if(profile!=profileId||viewModel.profileManager.activeProfileId.value!=profileId)return null
         val e=epoch;val rev=++revision;val saved=restoration
         val (snapshot,wire)=withContext(Dispatchers.Default) {
             val row=saved?.focusedRowKey
-            val s=projectNativeHome(state,e,rev,styles).restore(row,row?.let { saved?.focusedItemKeyByRow?.get(it) },saved?.focusedItemIndex?:0)
+            val s=projectNativeHome(state,e,rev,styles,sortMode).restore(row,row?.let { saved?.focusedItemKeyByRow?.get(it) },saved?.focusedItemIndex?:0)
             s to s.encode()
         }
         if(epoch!=e||profile!=profileId||viewModel.profileManager.activeProfileId.value!=profileId)return null

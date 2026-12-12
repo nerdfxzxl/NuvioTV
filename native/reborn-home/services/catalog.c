@@ -23,15 +23,18 @@ static int token(const char *s,int empty){
     return 1;
 }
 static int rowkey(const char *s){return token(s,0)||!strcmp(s,"continue_watching")||!strcmp(s,"upcoming_section");}
-static int card(Reader *r,RhServiceCard *c){
-    return field(r,&c->id,64)&&token(c->id,0)&&field(r,&c->type,64)&&*c->type&&
+static int card(Reader *r,RhServiceCard *c,uint32_t magic){
+    int ok=field(r,&c->id,64)&&token(c->id,0)&&field(r,&c->type,64)&&*c->type&&
         field(r,&c->title,512)&&field(r,&c->poster,64)&&token(c->poster,1)&&
         field(r,&c->backdrop,64)&&token(c->backdrop,1)&&field(r,&c->logo,64)&&token(c->logo,1)&&
         field(r,&c->meta,512)&&field(r,&c->synopsis,2048)&&number(r,&c->progress,100)&&
         number(r,&c->season,100000)&&number(r,&c->episode,100000);
+    if(!ok)return 0;
+    if(magic==0x52424835u)return number(r,&c->remaining_min,100000)&&number(r,&c->rating_tenths,100)&&number(r,&c->next_up,1)&&field(r,&c->air_label,128);
+    return 1;
 }
 static void free_card(RhServiceCard *c){
-    free(c->id);free(c->type);free(c->title);free(c->poster);free(c->backdrop);free(c->logo);free(c->meta);free(c->synopsis);
+    free(c->id);free(c->type);free(c->title);free(c->poster);free(c->backdrop);free(c->logo);free(c->meta);free(c->synopsis);free(c->air_label);
 }
 void rh_catalog_free(RhServiceCatalog *c){
     if(!c)return;
@@ -49,7 +52,7 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
     if(!data||len>RH_WIRE_MAX)return 0;
     Reader rd={data,len};uint32_t magic;int declared=0;
     RhServiceCatalog *c=calloc(1,sizeof *c);if(!c)return 0;
-    if(!u32(&rd,&magic)||(magic!=0x52424833u&&magic!=0x52424834u)||!u64(&rd,&c->epoch)||!c->epoch||
+    if(!u32(&rd,&magic)||(magic!=0x52424833u&&magic!=0x52424834u&&magic!=0x52424835u)||!u64(&rd,&c->epoch)||!c->epoch||
         !u64(&rd,&c->revision)||!c->revision||!number(&rd,&c->count,RH_HOME_MAX_ROWS)||
         !number(&rd,&declared,RH_HOME_MAX_ITEMS)||!number(&rd,&c->hero_count,RH_HERO_MAX)||
         !number(&rd,&c->restore_row,c->count)||!number(&rd,&c->restore_col,RH_HOME_MAX_ITEMS))goto bad;
@@ -69,19 +72,19 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
         r->kind=(RhServiceRowKind)kind;
         for(int t=0;t<FIL_TIPO_N;t++){
             r->style_sizes[t]=1000;
-            if(magic==0x52424834u&&(!number(&rd,&r->style_sizes[t],2700)||r->style_sizes[t]<500))goto bad;
+            if(magic>=0x52424834u&&(!number(&rd,&r->style_sizes[t],2700)||r->style_sizes[t]<500))goto bad;
         }
-        if(magic==0x52424834u&&r->style_sizes[r->preference]!=r->size_milli)goto bad;
+        if(magic>=0x52424834u&&r->style_sizes[r->preference]!=r->size_milli)goto bad;
         r->style_sizes[r->preference]=r->size_milli;
         for(int k=0;k<i;k++)if(!strcmp(c->rows[k].key,r->key))goto bad;
         if(r->kind==RH_ROW_LOADING&&r->count)goto bad;
         total+=r->count;r->cards=calloc((size_t)r->count,sizeof *r->cards);
         if(r->count&&!r->cards)goto bad;
-        for(int j=0;j<r->count;j++)if(!card(&rd,&r->cards[j]))goto bad;
+        for(int j=0;j<r->count;j++)if(!card(&rd,&r->cards[j],magic))goto bad;
     }
     if(total!=declared)goto bad;
     if(c->restore_row>=0&&c->restore_col>=c->rows[c->restore_row].count)goto bad;
-    for(int j=0;j<c->hero_count;j++)if(!card(&rd,&c->heroes[j]))goto bad;
+    for(int j=0;j<c->hero_count;j++)if(!card(&rd,&c->heroes[j],magic))goto bad;
     if(rd.left)goto bad;
     c->home_rows=calloc((size_t)c->count,sizeof *c->home_rows);
     c->configs=calloc((size_t)c->count,sizeof *c->configs);

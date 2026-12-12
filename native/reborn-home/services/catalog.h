@@ -7,7 +7,8 @@
 typedef enum {RH_ROW_CATALOG=0,RH_ROW_CONTINUE=1,RH_ROW_UPCOMING=2,RH_ROW_FOLDER=3,RH_ROW_LOADING=4} RhServiceRowKind;
 typedef struct {
     char *id,*type,*title,*poster,*backdrop,*logo,*meta,*synopsis;
-    int progress,season,episode;
+    int progress,season,episode,remaining_min,rating_tenths,next_up;
+    char *air_label;
 } RhServiceCard;
 typedef struct {
     char *key,*title,*catalog_id;

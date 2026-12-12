@@ -148,10 +148,11 @@ internal fun NativeHomeRoute(
         }
         // Keep only the relevant presentation inputs, not every enrichment or
         // focus-state emission. Projection/encoding runs off the UI thread.
+        val cwSortMode by viewModel.layoutPreferenceDataStore.continueWatchingSortMode.collectAsStateWithLifecycle(initialValue=com.nuvio.tv.domain.model.ContinueWatchingSortMode.DEFAULT)
         val projection=remember(uiState.homeRows,uiState.catalogRows,uiState.heroItems,
             uiState.continueWatchingItems,uiState.upcomingItems,uiState.heroSectionEnabled,
-            uiState.continueWatchingEnabled,cwReady,styles) {
-            (if(cwReady)uiState else uiState.copy(continueWatchingItems=emptyList(),upcomingItems=emptyList())) to styles
+            uiState.continueWatchingEnabled,cwReady,styles,cwSortMode) {
+            Triple(if(cwReady)uiState else uiState.copy(continueWatchingItems=emptyList(),upcomingItems=emptyList()),styles,cwSortMode)
         }
         val latestProjection by rememberUpdatedState(projection)
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
@@ -173,8 +174,8 @@ internal fun NativeHomeRoute(
             if(!ready){surface.begin(service.revoke());return@LaunchedEffect}
             val epoch=service.begin(profile);surface.begin(epoch)
             try {
-                snapshotFlow { latestProjection }.conflate().collect { (state,preferences) ->
-                    val wire=service.prepare(profile,state,preferences)?:return@collect
+                snapshotFlow { latestProjection }.conflate().collect { (state,preferences,sortMode) ->
+                    val wire=service.prepare(profile,state,preferences,sortMode)?:return@collect
                     surface.submit(wire)
                     // Exactly one unacknowledged publication. Newer UI inputs
                     // are conflated while the GL thread consumes this revision.

@@ -32,4 +32,16 @@ class NativeHomeProjectionTest {
         assertNull(snapshot.resolve(action.copy(revision=8)))
         assertEquals(url,snapshot.artwork.resolve(snapshot.rows[0].cards[0].poster))
     }
+    @Test fun latestPausedMovieIsFirstAndDuplicateKeepsNewestProgress(){
+        fun progress(id:String,watched:Long,position:Long)=ContinueWatchingItem.InProgress(
+            WatchProgress(id,"movie",id,null,null,null,id,null,null,null,position,3600000,watched))
+        val older=progress("old",100,600000)
+        val stale=progress("new",50,120000)
+        val newest=progress("new",200,1080000)
+        val state=HomeUiState(continueWatchingEnabled=true,continueWatchingItems=listOf(older,stale,newest))
+        val cards=projectNativeHome(state,1,1).rows.first().cards
+        assertEquals(listOf("new","old"),cards.map { it.title })
+        assertEquals(30,cards.first().progress)
+        assertEquals(42,cards.first().remainingMinutes)
+    }
 }

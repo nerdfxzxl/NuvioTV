@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 
-// Wire version RBH4. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
+// Wire version RBH5. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
 internal const val MAX_NATIVE_ROWS = 248
 internal const val MAX_NATIVE_ITEMS = 10000
 internal const val MAX_NATIVE_WIRE = 16 * 1024 * 1024
@@ -61,7 +61,8 @@ internal data class NativeCard<T>(
     val id: String, val type: String, val title: String, val target: T,
     val poster: String = "", val backdrop: String = "", val logo: String = "",
     val meta: String = "", val synopsis: String = "", val progress: Int = 0,
-    val season: Int = 0, val episode: Int = 0
+    val season: Int = 0, val episode: Int = 0,
+    val remainingMinutes:Int=0,val ratingTenths:Int=0,val nextUp:Boolean=false,val airLabel:String=""
 )
 internal data class NativeRow<T, R>(
     val key: String, val title: String, val catalogId: String, val kind: NativeRowKind,
@@ -110,7 +111,7 @@ internal class NativeSnapshot<T,R>(
     fun encode(): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeInt(0x52424834)
+            out.writeInt(0x52424835)
             out.writeLong(epoch);out.writeLong(revision)
             out.writeInt(rows.size);out.writeInt(rows.sumOf { it.cards.size });out.writeInt(heroes.size)
             out.writeInt(restoreRow+1);out.writeInt(restoreCol+1)
@@ -122,6 +123,8 @@ internal class NativeSnapshot<T,R>(
                 }
                 out.field(c.meta,512);out.field(c.synopsis,2048)
                 out.writeInt(c.progress.coerceIn(0,100));out.writeInt(c.season.coerceIn(0,100000));out.writeInt(c.episode.coerceIn(0,100000))
+                out.writeInt(c.remainingMinutes.coerceIn(0,100000));out.writeInt(c.ratingTenths.coerceIn(0,100))
+                out.writeInt(if(c.nextUp)1 else 0);out.field(c.airLabel,128)
                 require(bytes.size() <= MAX_NATIVE_WIRE)
             }
             rows.forEach { row ->

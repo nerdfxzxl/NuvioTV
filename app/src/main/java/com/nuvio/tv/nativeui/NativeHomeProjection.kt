@@ -17,26 +17,30 @@ internal sealed interface NativeRowTarget {
 }
 
 internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
-    styles: Map<String,NativeStyle> = emptyMap()): NativeSnapshot<NativeTarget,NativeRowTarget> {
+    styles: Map<String,NativeStyle> = emptyMap(), sortMode:ContinueWatchingSortMode=ContinueWatchingSortMode.DEFAULT): NativeSnapshot<NativeTarget,NativeRowTarget> {
     val art=NativeArtworkTokens(epoch)
     fun title(item: MetaPreview,base: String, occurrence: Int = 0) = NativeCard<NativeTarget>(
         opaque("title|${item.apiType}|${item.id}|$occurrence"),item.apiType,item.name,
         NativeTarget.Title(item,item.sourceAddonBaseUrl ?: base),art.register(item.poster),
         art.register(item.backdropUrl),art.register(item.logo),
         listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", ")).joinToString(" · "),item.description.orEmpty())
+    fun rating(value:Float?):Int=(value?.takeIf { it.isFinite()&&it>0 }?.times(10)?.roundToInt()?:0).coerceIn(0,100)
     fun history(item: ContinueWatchingItem): NativeCard<NativeTarget> = when(item) {
         is ContinueWatchingItem.InProgress -> item.progress.let { p ->
             NativeCard(opaque("cw|${p.contentType}|${p.contentId}|${p.videoId}|${p.season}|${p.episode}"),p.contentType,p.name,
                 NativeTarget.Continue(item),art.register(item.originalPoster?:p.poster),
                 art.register(item.episodeThumbnail?:item.customLandscapePoster?:p.backdrop),art.register(p.logo),
                 p.episodeTitle.orEmpty(),item.episodeDescription.orEmpty(),
-                (p.progressPercentage.takeIf { it.isFinite() }?:0f).times(100).roundToInt(),p.season?:0,p.episode?:0)
+                (p.progressPercentage.takeIf { it.isFinite() }?:0f).times(100).roundToInt(),p.season?:0,p.episode?:0,
+                remainingMinutes=if(p.duration>0) ((p.remainingTime/60000).coerceIn(0,100000)).toInt() else 0,
+                ratingTenths=rating(item.episodeImdbRating))
         }
         is ContinueWatchingItem.NextUp -> item.info.let { p ->
             NativeCard(opaque("cw|${p.contentType}|${p.contentId}|${p.videoId}|${p.season}|${p.episode}"),p.contentType,p.name,
                 NativeTarget.Continue(item),art.register(item.originalPoster?:p.poster),
                 art.register(p.thumbnail?:item.customLandscapePoster?:p.backdrop),art.register(p.logo),
-                p.episodeTitle.orEmpty(),p.episodeDescription.orEmpty(),0,p.season,p.episode)
+                p.episodeTitle.orEmpty(),p.episodeDescription.orEmpty(),0,p.season,p.episode,
+                ratingTenths=rating(p.imdbRating),nextUp=true,airLabel=if(!p.hasAired)p.airDateLabel.orEmpty() else "")
         }
     }
     val rows=mutableListOf<NativeRow<NativeTarget,NativeRowTarget>>()
@@ -49,7 +53,7 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
     }
     if(state.continueWatchingEnabled&&state.continueWatchingItems.isNotEmpty())
         append("continue_watching","Continue Watching","",NativeRowKind.CONTINUE,NativeRowTarget.History,
-            state.continueWatchingItems.take(remaining).map(::history))
+            orderedNativeHistory(state.continueWatchingItems,sortMode).take(remaining).map(::history))
     if(state.upcomingItems.isNotEmpty())
         append("upcoming_section","Upcoming","",NativeRowKind.UPCOMING,NativeRowTarget.History,
             state.upcomingItems.take(remaining).map(::history))
@@ -80,4 +84,24 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
     }
     val heroes=if(state.heroSectionEnabled) state.heroItems.distinctBy { it.apiType to it.id }.take(6).map { title(it,"") } else emptyList()
     return NativeSnapshot(epoch,revision,rows,heroes,art)
+}
+
+/** Keep host sort policy (including split/unreleased items), but resolve
+ * duplicate revisions of a paused title by lastWatched before projection.
+ * Stable timestamp ties preserve the existing source order. */
+internal fun orderedNativeHistory(items:List<ContinueWatchingItem>,mode:ContinueWatchingSortMode):List<ContinueWatchingItem>{
+    fun key(item:ContinueWatchingItem)=when(item){
+        is ContinueWatchingItem.InProgress -> item.progress.contentType to item.progress.contentId
+        is ContinueWatchingItem.NextUp -> item.info.contentType to item.info.contentId
+    }
+    fun time(item:ContinueWatchingItem)=when(item){
+        is ContinueWatchingItem.InProgress -> item.progress.lastWatched
+        is ContinueWatchingItem.NextUp -> item.info.lastWatched
+    }
+    val latest=linkedMapOf<Pair<String,String>,ContinueWatchingItem>()
+    for(item in items){
+        val k=key(item);val previous=latest[k]
+        if(previous==null||time(item)>time(previous))latest[k]=item
+    }
+    return sortContinueWatchingItems(latest.values.toList(),mode)
 }

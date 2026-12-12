@@ -13,6 +13,7 @@ int main(int argc,char **argv){
     assert(rh_catalog_decode(b,(size_t)n,&c)&&c->epoch==7&&c->revision==1&&c->count==4&&c->hero_count==1);
     assert(c->rows[1].count==5&&strlen(c->rows[1].cards[0].poster)==64);
     assert(c->rows[1].style_sizes[1]==1000&&c->rows[1].style_sizes[19]==1200);
+    assert(c->rows[0].cards[0].remaining_min==42&&c->rows[0].cards[0].rating_tenths==84);
     RhServiceCatalog *bad=NULL;assert(!rh_catalog_decode(b,(size_t)n-1,&bad)&&!bad);
     unsigned char save=b[0];b[0]=0;assert(!rh_catalog_decode(b,(size_t)n,&bad));b[0]=save;
     RhRenderConfig cfg={{1920,1080,198,1816,1,1,1,1,0,0,0,1},0,1,0,1};
