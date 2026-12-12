@@ -841,7 +841,8 @@ static int context_activate(RhRuntime *r,int held){
     }
     if(op==CTX_INSTANT){
         RhServiceAction a={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,r->session.config.instant?107:108};
-        if(r->cb.action)r->cb.action(r->cb.user,&a);return 1;
+        if(r->cb.action)r->cb.action(r->cb.user,&a);
+        return 1;
     }
     context_close(r);
     if(s->kind==RH_ROW_CONTINUE||s->kind==RH_ROW_UPCOMING){
@@ -887,7 +888,8 @@ static int context_touch(RhRuntime *r,int index,int held){
         else if(index==4)return context_save(r,1);
         return 1;
     }
-    if(held)return 0;r->ctx_focus=index;return context_activate(r,0);
+    if(held)return 0;
+    r->ctx_focus=index;return context_activate(r,0);
 }
 static void context_icon(RhRuntime *r,int icon,RhCardRect q,float ink,float a){
     RhArtTexture t=rh_art_request(r->art,rh_ctx_icons[icon],0,5);if(!t.tex)return;
