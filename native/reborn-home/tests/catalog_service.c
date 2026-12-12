@@ -37,6 +37,7 @@ int main(int argc,char **argv){
     assert(active->guide_state==2&&active->guide_count==1&&rh_catalog_action(active,RH_ACTION_OPEN,-3,0,&a));
     assert(!rh_catalog_action(active,RH_ACTION_OPEN,-3,1,&a));
     assert(!rh_catalog_action(active,RH_ACTION_FOLDER,-3,0,&a));
+    assert(active->resume_row==0&&active->resume_col==0&&active->rows[0].cards[0].progress==30);
     assert(active->stats_state==2&&active->stats_movies==3&&active->stats_days[0]==7&&!strcmp(active->stats_recent[0],"Recent"));
     assert(!rh_catalog_action(active,RH_ACTION_FOLDER,-2,1,&a));
     assert(!rh_catalog_action(active,RH_ACTION_OPEN,-2,0,&a));

@@ -40,6 +40,8 @@ int main(void){
     RhArtTexture t={0};
     for(int i=0;i<1000&&!t.tex;i++){rh_art_begin(art,(uint64_t)i);t=rh_art_request(art,"poster",0,1);rh_art_pump(art,128);SDL_Delay(1);}
     assert(t.tex&&t.w==32&&atomic_load(&calls)==1&&rh_art_gpu_bytes(art)==4096);
+    for(int i=0;i<100;i++){rh_art_begin(art,900+i);assert(rh_art_request(art,"poster",0,1).tex==t.tex);}
+    assert(atomic_load(&calls)==1);
     GLuint old=t.tex;
     for(int i=0;i<1000&&t.w!=64;i++){rh_art_begin(art,1000+i);t=rh_art_request(art,"poster",1,2);assert(t.tex);rh_art_pump(art,512);SDL_Delay(1);}
     assert(t.w==64&&t.tex!=old&&atomic_load(&calls)==2&&rh_art_gpu_bytes(art)==16384);

@@ -93,7 +93,7 @@ internal class NativeSnapshot<T,R>(
         require(this.rows.sumOf { it.cards.size } + this.streaming.size <= MAX_NATIVE_ITEMS)
         require(this.rows.map { it.key }.distinct().size == this.rows.size)
         require(guideState in 0..4 && this.guide.size<=384 && stats.state in 0..3 && stats.days.size<=31 && stats.recent.size<=5)
-        require((resumeRow==-1&&resumeCol==-1)||(this.rows.getOrNull(resumeRow)?.let { it.kind==NativeRowKind.CONTINUE&&it.cards.getOrNull(resumeCol)?.progress in 1..98 }==true))
+        require((resumeRow==-1&&resumeCol==-1)||(this.rows.getOrNull(resumeRow)?.let { it.kind==NativeRowKind.CONTINUE&&(it.cards.getOrNull(resumeCol)?.progress?:0) in 1..98 }==true))
         require(stats.activeDays in 0..31)
         require((restoreRow == -1 && restoreCol == -1) || this.rows.getOrNull(restoreRow)?.cards?.getOrNull(restoreCol) != null)
     }

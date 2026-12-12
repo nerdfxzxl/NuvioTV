@@ -441,8 +441,9 @@ static void cw_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float radiu
         RhTextLine l=rh_text_line(r->text,TXT_CW_META,ep,1,0xe6e8ee);
         cw_line(r,ep,TXT_CW_META,q.x+pad,base-l.h-4*scale,freew,0xe6e8ee,a);
     }
-    if(s->progress>0){
-        float bh=NV_CW_BAR_H*scale,bw2=fmaxf(bh,width*s->progress/100.f);
+    float shown=cw_shown(r,s);
+    if(shown>.01f){
+        float bh=NV_CW_BAR_H*scale,bw2=fminf(width,fmaxf(bh,width*shown/100.f));
         solid(r,(RhCardRect){q.x+pad,q.y+q.h-NV_CW_BAR_BOTTOM*scale-bh,bw2,bh},bh*.5f,.98f,.98f*a);
     }
 }
@@ -1001,7 +1002,8 @@ static void context_rebind(RhRuntime *r){
         const RhServiceCard *c=&r->active->rows[row].cards[i];
         if(!strcmp(r->ctx_id,c->id)&&!strcmp(r->ctx_type,c->type)){col=i;break;}
     }
-    if(row<0||col<0){r->ctx_open=0;r->ctx_alpha=0;context_size_stop(r);return;}
+    if(row<0||col<0){r->ctx_open=0;r->clock_ctx=0;r->ctx_alpha=0;context_size_stop(r);return;}
+    if(r->clock_ctx&&(r->active->resume_row!=row||r->active->resume_col!=col)){r->ctx_open=0;r->clock_ctx=0;r->ctx_alpha=0;context_size_stop(r);return;}
     r->ctx_row=row;r->ctx_col=col;
     if(r->ctx_open>=CTX_STYLES)context_preview(r,r->ctx_style,r->ctx_sizes[r->ctx_style]);
 }
@@ -1327,7 +1329,7 @@ int rh_runtime_clock_command(RhRuntime *r,int held){
     r->menu_open=0;r->clock_focus=1;r->pointer_inertia=0;
     if(held){r->control_open=!r->control_open;r->control_focus=r->control_edit=0;r->hold_fade=1;r->hold_fade_since=r->now;return 1;}
     if(r->control_open){r->control_open=0;return 1;}
-    if(clock_resume(r)&&r->clock_state!=1&&context_open(r,r->active->resume_row,r->active->resume_col)){
+    if(clock_resume(r)&&r->clock_state!=1&&!(r->clock_notice[0]&&(uint32_t)(r->now-r->clock_notice_since)<3000u)&&context_open(r,r->active->resume_row,r->active->resume_col)){
         const RhGeometry *g=&r->session.config.geometry;
         r->clock_ctx=1;r->ctx_anchor=(RhCardRect){g->width-NV_ILHA_MARGEM_D-r->clock_w,NV_ILHA_Y,r->clock_w,r->clock_h};return 1;
     }
