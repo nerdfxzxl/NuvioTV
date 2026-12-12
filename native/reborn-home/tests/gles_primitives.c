@@ -61,6 +61,13 @@ int main(void){
         assert(rh_gl_draw(&gl,&d));assert(rh_gl_glass(&gl,32,40,64,48,18,.20f,1,1,1));
         assert(frame==1?gl.glass_reuses==1&&gl.glass_passes==0:gl.glass_captures==1&&gl.glass_passes==3);
     }
+    /* Two capture points in a stable scene must both survive the next frame. */
+    for(int i=0;i<2;i++){
+        rh_gl_begin(&gl,320,180,320,180);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);rh_gl_track_black_scene(&gl);
+        assert(rh_gl_glass(&gl,12,12,80,40,10,.6f,1,1,1));
+        assert(rh_gl_glass(&gl,120,12,80,40,10,.6f,1,1,1));
+        if(i==1)assert(gl.glass_reuses==2&&gl.glass_captures==0);
+    }
     RhGles gov={0};gov.glass_frosted=1;gov.glass_area=300000;
     for(int i=0;i<600;i++)rh_gl_govern_glass(&gov,30,16.666);
     assert(gov.gov_trial&&gov.gov_degraded);

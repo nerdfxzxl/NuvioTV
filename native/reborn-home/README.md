@@ -92,3 +92,6 @@ RBH6 adds only presentation flags for library membership, remote list mode, watc
 
 ## P1/P2: dedicated Streaming collection and adaptive glass
 RBH7 keeps sidebar Streaming folders in a separately bounded array, outside the focus/layout row list. Folder actions use row -2 with epoch/revision validation; old wire versions remain readable. Port the pinned Legacy glass governor's 150-frame windows, four comparable slow windows, single measured trial, and restore frost unless improvement exceeds 20%. Android frame interval is used; 60 Hz target matches the project target. Synthetic regression tests cover both outcomes. Remaining feature parity and physical acceptance still require verification.
+
+## P1/P2: bounded multiple capture points
+Six lazily allocated quarter-resolution glass slots retain separate prefix/region signatures across frames; cached framebuffer content is invalidated on texture changes, external video, and resize. Slot identity is excluded from glass draw hashes. A two-panel regression verifies cross-frame reuse. This is a bounded conservative adaptation of Legacy's region slots; it does not claim full spatial dependency hashing.

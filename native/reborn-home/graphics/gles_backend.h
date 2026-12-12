@@ -9,6 +9,8 @@ typedef struct {
         border,reflex,cover,dither,light,background,veil,weight;
     GLint glass_v0,glass_v1,glass_uv,glass_top,glass_bottom,glass_rim,glass_rim_light,glass_edge,glass_direction,glass_spec,glass_density,glass_sample,glass_noise,glass_noise_scale;
 } RhGlProgram;
+#define RH_GLASS_SLOTS 6
+typedef struct { GLuint texture,fbo; uint64_t hash; float region[4]; unsigned used; int valid; } RhGlassSlot;
 typedef struct {
     RhGlProgram modes[GFX_NMODOS];
     GLuint vertex,vbo,texture,glass_scene,glass_noise;
@@ -16,9 +18,10 @@ typedef struct {
     GLuint glass_blur_program,glass_tex[4],glass_fbo[4];
     GLint glass_rect,glass_sampler,glass_offset;
     unsigned glass_passes,glass_captures,glass_reuses;
-    uint64_t scene_hash,glass_hash,texture_epoch;
-    int glass_valid,scene_tracked;
-    float glass_region[4];
+    uint64_t scene_hash,texture_epoch;
+    int scene_tracked;
+    unsigned glass_frame;
+    RhGlassSlot glass_slots[RH_GLASS_SLOTS];
     unsigned glass_frosted,glass_flat;
     double glass_area,gov_sum,gov_base;
     int gov_n,gov_slow,gov_consecutive,gov_degraded,gov_trial,gov_done,gov_sig,gov_base_sig,gov_changed;

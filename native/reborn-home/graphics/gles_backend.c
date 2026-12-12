@@ -72,6 +72,7 @@ void rh_gl_destroy(RhGles *g){
     if(g->video_program)glDeleteProgram(g->video_program);
     if(g->glass_scene)glDeleteTextures(1,&g->glass_scene);
     glDeleteTextures(4,g->glass_tex);glDeleteFramebuffers(4,g->glass_fbo);
+    for(int i=0;i<RH_GLASS_SLOTS;i++){glDeleteTextures(1,&g->glass_slots[i].texture);glDeleteFramebuffers(1,&g->glass_slots[i].fbo);}
     if(g->glass_blur_program)glDeleteProgram(g->glass_blur_program);
     if(g->glass_noise)glDeleteTextures(1,&g->glass_noise);
     if(g->vertex)glDeleteShader(g->vertex);
@@ -80,7 +81,7 @@ void rh_gl_destroy(RhGles *g){
 void rh_gl_begin(RhGles *g,int w,int h,float lw,float lh){
     g->width=w;g->height=h;g->logical_w=lw;g->logical_h=lh;
     g->mode=-1;g->texture=0;g->blend=1;g->draws=g->program_changes=g->texture_binds=0;
-    g->glass_passes=g->glass_captures=g->glass_reuses=0;g->scene_tracked=0;
+    g->glass_passes=g->glass_captures=g->glass_reuses=0;g->scene_tracked=0;g->glass_frame++;
     g->glass_frosted=g->glass_flat=0;g->glass_area=0;
     glViewport(0,0,w,h);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
     glBindBuffer(GL_ARRAY_BUFFER,g->vbo);glEnableVertexAttribArray(0);
@@ -110,7 +111,7 @@ void rh_gl_clip(RhGles *g,float x,float y,float w,float h){
     if(g->scene_tracked){int box[4]={l,b,r,t};g->scene_hash=scene_mix(g->scene_hash,box,sizeof box);}
 }
 void rh_gl_unclip(void){glDisable(GL_SCISSOR_TEST);}
-void rh_gl_forget_texture(RhGles *g){if(g){g->texture=~(GLuint)0;g->texture_epoch++;g->glass_valid=0;}}
+void rh_gl_forget_texture(RhGles *g){if(g){g->texture=~(GLuint)0;g->texture_epoch++;for(int i=0;i<RH_GLASS_SLOTS;i++)g->glass_slots[i].valid=0;}}
 /* Pinned Legacy gfx.c vidHash32/vidRuidoPreparar. */
 #define RH_VID_NOISE_N 256
 static unsigned glass_hash32(unsigned x){
@@ -194,7 +195,10 @@ int rh_gl_draw(RhGles *g,const RhGlDraw *d){
     if(g->scene_tracked){
         /* Hash semantic draw fields, not struct padding. Include actual clipping. */
         g->scene_hash=scene_mix(g->scene_hash,&d->mode,sizeof d->mode);
-        g->scene_hash=scene_mix(g->scene_hash,&d->texture,sizeof d->texture);
+        if(d->mode==GFX_VIDRO&&d->texture){
+            /* The pixels are a function of the draw prefix and region; slot identity is not content. */
+            const unsigned frosted=1;g->scene_hash=scene_mix(g->scene_hash,&frosted,sizeof frosted);
+        }else g->scene_hash=scene_mix(g->scene_hash,&d->texture,sizeof d->texture);
         float vals[]={d->x,d->y,d->w,d->h,d->radius,d->texture_aspect,d->color[0],d->color[1],d->color[2],d->color[3],d->focus,d->par[0],d->par[1],d->border,d->reflex,d->cover,d->dither,d->light,d->background[0],d->background[1],d->background[2],d->glass_tint};
         int flags[]={d->opaque,d->glass_bar,glIsEnabled(GL_SCISSOR_TEST)};
         g->scene_hash=scene_mix(g->scene_hash,vals,sizeof vals);g->scene_hash=scene_mix(g->scene_hash,flags,sizeof flags);
@@ -238,7 +242,7 @@ static int glass_target(GLuint *t,GLuint *f,int w,int h){
     return 0;
 }
 static void glass_release_targets(RhGles *g){
-    g->glass_valid=0;
+    for(int i=0;i<RH_GLASS_SLOTS;i++){glDeleteTextures(1,&g->glass_slots[i].texture);glDeleteFramebuffers(1,&g->glass_slots[i].fbo);g->glass_slots[i]=(RhGlassSlot){0};}
     glDeleteTextures(1,&g->glass_scene);g->glass_scene=0;
     glDeleteTextures(4,g->glass_tex);glDeleteFramebuffers(4,g->glass_fbo);
     memset(g->glass_tex,0,sizeof g->glass_tex);memset(g->glass_fbo,0,sizeof g->glass_fbo);
@@ -268,8 +272,8 @@ static int glass_prepare(RhGles *g){
     if(!ok){glass_release_targets(g);g->glass_failed=1;return 0;}
     return 1;
 }
-static void glass_pass(RhGles *g,GLuint src,int dst,int w,int h,const float uv[4],float ox,float oy){
-    glBindFramebuffer(GL_FRAMEBUFFER,g->glass_fbo[dst]);glViewport(0,0,w,h);
+static void glass_pass(RhGles *g,GLuint src,GLuint dst,int w,int h,const float uv[4],float ox,float oy){
+    glBindFramebuffer(GL_FRAMEBUFFER,dst);glViewport(0,0,w,h);
     glUniform4fv(g->glass_rect,1,uv);glUniform2f(g->glass_offset,ox,oy);
     glBindTexture(GL_TEXTURE_2D,src);glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     g->glass_passes++;
@@ -277,15 +281,24 @@ static void glass_pass(RhGles *g,GLuint src,int dst,int w,int h,const float uv[4
 static GLuint glass_capture(RhGles *g,float x,float y,float w,float h){
     float region[4]={x,y,w,h};
     uint64_t key=scene_mix(g->scene_hash,&g->texture_epoch,sizeof g->texture_epoch);
-    if(g->scene_tracked&&g->glass_valid&&g->glass_hash==key&&g->glass_w==g->width&&g->glass_h==g->height&&!memcmp(region,g->glass_region,sizeof region)){
-        g->glass_reuses++;return g->glass_tex[3];
+    int slot=0;
+    if(g->scene_tracked&&g->glass_w==g->width&&g->glass_h==g->height){
+        for(int i=0;i<RH_GLASS_SLOTS;i++){
+            RhGlassSlot *s=&g->glass_slots[i];
+            if(s->valid&&s->hash==key&&!memcmp(region,s->region,sizeof region)){
+                s->used=g->glass_frame;g->glass_reuses++;return s->texture;
+            }
+            if(!s->valid|| (g->glass_slots[slot].valid&&g->glass_frame-s->used>g->glass_frame-g->glass_slots[slot].used))slot=i;
+        }
     }
-    g->glass_valid=0;
     GLint fbo=0,vp[4];glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fbo);glGetIntegerv(GL_VIEWPORT,vp);
     GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST),blend=glIsEnabled(GL_BLEND);
     glActiveTexture(GL_TEXTURE0);GLuint result=0;
     if(glass_prepare(g)){
         int qw=g->glass_bw/2,qh=g->glass_bh/2;
+        RhGlassSlot *s=&g->glass_slots[slot];s->valid=0;
+        int allocated=s->texture||glass_target(&s->texture,&s->fbo,qw,qh);
+        GLuint dst=allocated?s->fbo:g->glass_fbo[3];
         /* VID_ALCANCE=68 logical units and 4 extra quarter-texels. */
         float uv[4]={fmaxf(0,(x-68)/g->logical_w-4.f/qw),
             fmaxf(0,1-(y+h+68)/g->logical_h-4.f/qh),
@@ -299,15 +312,15 @@ static GLuint glass_capture(RhGles *g,float x,float y,float w,float h){
             glDisable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glUseProgram(g->glass_blur_program);glUniform1i(g->glass_sampler,0);
             if(g->width>2*g->glass_bw||g->height>2*g->glass_bh){
                 float ox=fmaxf(0,g->width/(float)g->glass_bw*.5f-1),oy=fmaxf(0,g->height/(float)g->glass_bh*.5f-1);
-                glass_pass(g,g->glass_scene,0,g->glass_bw,g->glass_bh,uv,ox/g->width,oy/g->height);
-                glass_pass(g,g->glass_tex[0],1,qw,qh,uv,0,0);
+                glass_pass(g,g->glass_scene,g->glass_fbo[0],g->glass_bw,g->glass_bh,uv,ox/g->width,oy/g->height);
+                glass_pass(g,g->glass_tex[0],g->glass_fbo[1],qw,qh,uv,0,0);
             }else{
                 float ox=fmaxf(0,g->width/(float)qw*.5f-1),oy=fmaxf(0,g->height/(float)qh*.5f-1);
-                glass_pass(g,g->glass_scene,1,qw,qh,uv,ox/g->width,oy/g->height);
+                glass_pass(g,g->glass_scene,g->glass_fbo[1],qw,qh,uv,ox/g->width,oy/g->height);
             }
-            glass_pass(g,g->glass_tex[1],2,qw,qh,uv,.35f/qw,.35f/qh);
-            glass_pass(g,g->glass_tex[2],3,qw,qh,uv,.75f/qw,.75f/qh);
-            if(glGetError()==GL_NO_ERROR){result=g->glass_tex[3];g->glass_captures++;g->glass_valid=g->scene_tracked;g->glass_hash=key;memcpy(g->glass_region,region,sizeof region);}
+            glass_pass(g,g->glass_tex[1],g->glass_fbo[2],qw,qh,uv,.35f/qw,.35f/qh);
+            glass_pass(g,g->glass_tex[2],dst,qw,qh,uv,.75f/qw,.75f/qh);
+            if(glGetError()==GL_NO_ERROR){result=allocated?s->texture:g->glass_tex[3];g->glass_captures++;if(allocated){s->valid=g->scene_tracked;s->hash=key;s->used=g->glass_frame;memcpy(s->region,region,sizeof region);}}
         }
     }
     glBindFramebuffer(GL_FRAMEBUFFER,(GLuint)fbo);glViewport(vp[0],vp[1],vp[2],vp[3]);
@@ -392,7 +405,7 @@ int rh_gl_video(RhGles *g,GLuint texture,const float matrix[16],float aspect,flo
     if(!g->blend){glEnable(GL_BLEND);g->blend=1;}
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);g->draws++;
     /* A video frame changes even if its external texture name is stable. */
-    g->scene_tracked=0;g->glass_valid=0;
+    g->scene_tracked=0;for(int i=0;i<RH_GLASS_SLOTS;i++)g->glass_slots[i].valid=0;
     glBindTexture(GL_TEXTURE_EXTERNAL_OES,0);
     return 1;
 #else
