@@ -13,7 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
 
-/** Called by the native artwork worker, never the UI/render thread.
+/** Called by native artwork workers, never the UI/render thread.
  * Uses the application singleton's existing image pipeline and caches.
  * Wire result: big-endian width, height, then tightly packed straight RGBA8. */
 internal class NativeHomeArtwork(
@@ -34,7 +34,7 @@ internal class NativeHomeArtwork(
                     if(result !is SuccessResult)return@withTimeoutOrNull null
                     val bitmap=result.image.toBitmap()
                     val w=bitmap.width;val h=bitmap.height
-                    if(w !in 1..limit || h !in 1..1920 || w.toLong()*h>1920L*1920)return@withTimeoutOrNull null
+                    if(w !in 1..limit || h !in 1..limit || w.toLong()*h>limit.toLong()*limit)return@withTimeoutOrNull null
                     val colors=IntArray(w*h);bitmap.getPixels(colors,0,w,0,0,w,h)
                     if(resolve(epoch,revision,key)!=url)return@withTimeoutOrNull null
                     ByteBuffer.allocate(8+colors.size*4).apply {

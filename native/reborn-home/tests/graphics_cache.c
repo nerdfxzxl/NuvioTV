@@ -7,13 +7,23 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdatomic.h>
-static atomic_int calls;
+static atomic_int calls,parallel_entered,retry_calls;
 static RhPixels decode(void *user,const char *key,int limit){
     (void)user;(void)key;atomic_fetch_add(&calls,1);
     int w=limit>640?64:32,h=w;unsigned char *p=malloc((size_t)w*h*4);
     assert(p);
     for(int i=0;i<w*h;i++){p[i*4]=0;p[i*4+1]=255;p[i*4+2]=0;p[i*4+3]=255;}
     return (RhPixels){p,w,h};
+}
+static RhPixels concurrent_decode(void *user,const char *key,int limit){
+    atomic_fetch_add(&parallel_entered,1);
+    for(int i=0;i<1000&&atomic_load(&parallel_entered)<2;i++)SDL_Delay(1);
+    assert(atomic_load(&parallel_entered)>=2);
+    return decode(user,key,limit);
+}
+static RhPixels retry_decode(void *user,const char *key,int limit){
+    if(atomic_fetch_add(&retry_calls,1)<3)return (RhPixels){0};
+    return decode(user,key,limit);
 }
 int main(void){
     EGLDisplay display=eglGetDisplay(EGL_DEFAULT_DISPLAY);assert(eglInitialize(display,NULL,NULL));
@@ -33,6 +43,29 @@ int main(void){
     GLuint old=t.tex;
     for(int i=0;i<1000&&t.w!=64;i++){rh_art_begin(art,1000+i);t=rh_art_request(art,"poster",1,2);assert(t.tex);rh_art_pump(art,512);SDL_Delay(1);}
     assert(t.w==64&&t.tex!=old&&atomic_load(&calls)==2&&rh_art_gpu_bytes(art)==16384);
+    /* Both visible requests must enter decode together; this test cannot
+     * pass with the former single-worker queue. */
+    RhArtCache *parallel=rh_art_create(&gl,1024*1024,24u*1024u*1024u,concurrent_decode,NULL);assert(parallel);
+    RhArtTexture left={0},right={0};
+    for(int i=0;i<2000&&(!left.tex||!right.tex);i++){
+        rh_art_begin(parallel,2000+i);
+        left=rh_art_request(parallel,"left",0,1);
+        right=rh_art_request(parallel,"right",0,1);
+        rh_art_pump(parallel,65536);SDL_Delay(1);
+    }
+    assert(left.tex&&right.tex&&atomic_load(&parallel_entered)==2);
+    rh_art_destroy(parallel);
+    /* Recover after the third failure rather than permanent UINT64_MAX.
+     * Advance logical time without sleeping for the full backoff. */
+    RhArtCache *retry=rh_art_create(&gl,1024*1024,1024*1024,retry_decode,NULL);assert(retry);
+    RhArtTexture recovered={0};
+    for(int i=0;i<2000&&!recovered.tex;i++){
+        rh_art_begin(retry,(uint64_t)i*61000);
+        recovered=rh_art_request(retry,"recover",0,3);
+        rh_art_pump(retry,65536);SDL_Delay(1);
+    }
+    assert(recovered.tex&&atomic_load(&retry_calls)==4);
+    rh_art_destroy(retry);
     const char *font="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";const char *paths[6]={font,font,font,font,font,font};
     RhTextCache *text=rh_text_create(&gl,paths,4*1024*1024);assert(text);
     rh_text_begin(text);RhTextLine one=rh_text_line(text,TXT_ROW_TITULO,"Reborn",1,0xffffff);

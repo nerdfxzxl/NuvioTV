@@ -1,6 +1,7 @@
 package com.nuvio.tv.nativeui
 
 import android.content.Context
+import android.app.ActivityManager
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.opengl.GLES11Ext
@@ -306,7 +307,16 @@ internal class NativeHomeSurface(
                 if(epoch>0)check(engine!!.begin(epoch))
                 pending?.let { check(engine!!.submit(it));pending=null }
             }
-            check(engine!!.attach(NativeHomeFonts.load(this@NativeHomeSurface.context),64L*1024*1024,24L*1024*1024))
+            // Legacy perfiltv.c Android GPU budget tiers. Keep the combined
+            // Coil/JNI decode budget conservative because Java buffers coexist
+            // with native RGBA; four workers only on higher-memory devices.
+            val memory=ActivityManager.MemoryInfo().also {
+                this@NativeHomeSurface.context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it)
+            }
+            val mb=memory.totalMem/(1024L*1024L)
+            val gpuMb=when { mb<1500->32L;mb<2000->96L;mb<3000->160L;mb<4000->192L;else->256L }
+            val cpuMb=if(mb>=2000&&!memory.lowMemory)48L else 24L
+            check(engine!!.attach(NativeHomeFonts.load(this@NativeHomeSurface.context),gpuMb*1024*1024,cpuMb*1024*1024))
             createVideo()
         }
         fun start(){

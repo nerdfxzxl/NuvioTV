@@ -9,16 +9,17 @@
 #define HOT_MS 200
 #define CARD_LIMIT 640
 #define HERO_LIMIT 1920
+#define WORKERS_MAX 4
 enum {EMPTY,QUEUED,DECODING,DECODED,UPLOADING,READY,FAILED};
 typedef struct {
     char *key;int state,priority,limit,loaded_limit,failures,y;
-    uint64_t used,frame,seen,retry;
+    uint64_t used,frame,seen,retry,queued;
     RhPixels px;RhArtTexture tex;GLuint upload;
     size_t bytes,reserved;
 } Entry;
 struct RhArtCache {
     RhGles *gl;RhArtDecode decode;void *user;
-    pthread_mutex_t lock;pthread_cond_t cv;pthread_t worker;int stop,started;
+    pthread_mutex_t lock;pthread_cond_t cv;pthread_t workers[WORKERS_MAX];int stop,started;
     uint64_t now,frame,serial;size_t gpu,cpu,gpu_budget,cpu_budget;
     Entry e[CAP];
 };
@@ -27,6 +28,7 @@ static size_t pix_bytes(int w,int h){
 }
 static void drop_px(RhArtCache *c,Entry *e){
     free(e->px.pixels);e->px=(RhPixels){0};c->cpu-=e->reserved;e->reserved=0;
+    pthread_cond_broadcast(&c->cv);
 }
 static void drop_entry(RhArtCache *c,Entry *e){
     if(e->tex.tex)glDeleteTextures(1,&e->tex.tex);
@@ -48,8 +50,16 @@ static int evict(RhArtCache *c,int exclude){
     return best;
 }
 static void fail(RhArtCache *c,Entry *e){
-    drop_px(c,e);e->state=FAILED;e->failures++;
-    e->retry=e->failures==1?c->now+2000:e->failures==2?c->now+10000:UINT64_MAX;
+    drop_px(c,e);e->state=FAILED;if(e->failures<3)e->failures++;
+    /* Match tex_cache.c network backoff: never abandon a visible title for
+     * the whole session after a temporary provider/network failure. */
+    e->retry=c->now+(e->failures==1?2000:e->failures==2?10000:60000);
+}
+static size_t reserve_bytes(RhArtCache *c,int limit){
+    size_t n=(size_t)limit*(size_t)limit*4;
+    return n<c->cpu_budget?n:c->cpu_budget;
+}
+static void enqueue(RhArtCache *c,Entry *e){e->state=QUEUED;e->queued=++c->serial;
 }
 static void *worker(void *arg){
     RhArtCache *c=arg;pthread_mutex_lock(&c->lock);
@@ -57,20 +67,24 @@ static void *worker(void *arg){
         int best=-1;
         for(int i=0;i<CAP;i++){
             Entry *e=&c->e[i];
-            if(e->state!=QUEUED)continue;
-            if(best<0||e->priority>c->e[best].priority||
-                (e->priority==c->e[best].priority&&e->used>c->e[best].used))best=i;
+            if(e->state!=QUEUED||reserve_bytes(c,e->limit)>c->cpu_budget-c->cpu)continue;
+            /* Legacy tirarFila: urgency first, stable FIFO on ties. */
+            int level=hot(c,e)*8+e->priority;
+            if(best<0||level>hot(c,&c->e[best])*8+c->e[best].priority||
+                (level==hot(c,&c->e[best])*8+c->e[best].priority&&e->queued<c->e[best].queued))best=i;
         }
         if(best<0){pthread_cond_wait(&c->cv,&c->lock);continue;}
         Entry *e=&c->e[best];int limit=e->limit;const char *key=e->key;
+        e->reserved=reserve_bytes(c,limit);c->cpu+=e->reserved;
         e->state=DECODING;pthread_mutex_unlock(&c->lock);
         RhPixels px=c->decode(c->user,key,limit);
         pthread_mutex_lock(&c->lock);
         size_t bytes=pix_bytes(px.w,px.h);
-        if(!px.pixels||!bytes||px.w>limit||bytes>c->cpu_budget-c->cpu){
+        if(!px.pixels||!bytes||px.w>limit||px.h>limit||bytes>e->reserved){
             free(px.pixels);fail(c,e);continue;
         }
-        e->px=px;e->reserved=bytes;c->cpu+=bytes;e->loaded_limit=limit;e->state=DECODED;e->y=0;
+        c->cpu-=e->reserved-bytes;e->px=px;e->reserved=bytes;e->loaded_limit=limit;e->state=DECODED;e->y=0;
+        pthread_cond_broadcast(&c->cv);
     }
     pthread_mutex_unlock(&c->lock);return NULL;
 }
@@ -80,13 +94,20 @@ RhArtCache *rh_art_create(RhGles *gl,size_t gpu,size_t cpu,RhArtDecode decode,vo
     c->gl=gl;c->gpu_budget=gpu;c->cpu_budget=cpu;c->decode=decode;c->user=user;
     if(pthread_mutex_init(&c->lock,NULL)){free(c);return NULL;}
     if(pthread_cond_init(&c->cv,NULL)){pthread_mutex_destroy(&c->lock);free(c);return NULL;}
-    if(pthread_create(&c->worker,NULL,worker,c)){pthread_cond_destroy(&c->cv);pthread_mutex_destroy(&c->lock);free(c);return NULL;}
-    c->started=1;return c;
+    /* Legacy uses 2 decode / up to 4 network threads. Coil combines the
+     * stages in one callback; adapt the pool to the bounded Android budget. */
+    int count=cpu>=48u*1024u*1024u?4:cpu>=16u*1024u*1024u?2:1;
+    for(int i=0;i<count;i++){
+        if(pthread_create(&c->workers[i],NULL,worker,c))break;
+        c->started++;
+    }
+    if(!c->started){pthread_cond_destroy(&c->cv);pthread_mutex_destroy(&c->lock);free(c);return NULL;}
+    return c;
 }
 void rh_art_destroy_context(RhArtCache *c,int valid){
     if(!c)return;
-    pthread_mutex_lock(&c->lock);c->stop=1;pthread_cond_signal(&c->cv);pthread_mutex_unlock(&c->lock);
-    if(c->started)pthread_join(c->worker,NULL);
+    pthread_mutex_lock(&c->lock);c->stop=1;pthread_cond_broadcast(&c->cv);pthread_mutex_unlock(&c->lock);
+    for(int i=0;i<c->started;i++)pthread_join(c->workers[i],NULL);
     for(int i=0;i<CAP;i++){
         if(!valid){c->e[i].tex.tex=0;c->e[i].upload=0;}
         drop_entry(c,&c->e[i]);
@@ -118,14 +139,14 @@ RhArtTexture rh_art_request(RhArtCache *c,const char *key,int hero,int priority)
         if(pending>=QUEUE)goto done;
         slot=free_slot>=0?free_slot:evict(c,-1);if(slot<0)goto done;
         Entry *e=&c->e[slot];size_t len=strlen(key)+1;e->key=malloc(len);if(!e->key)goto done;
-        memcpy(e->key,key,len);e->state=QUEUED;e->limit=limit;
+        memcpy(e->key,key,len);e->limit=limit;enqueue(c,e);
     }
     Entry *e=&c->e[slot];e->used=++c->serial;e->frame=c->frame;e->seen=c->now;
     if(priority>e->priority)e->priority=priority;
     if(limit>e->limit)e->limit=limit;
-    if(e->state==READY&&e->loaded_limit<e->limit&&pending<QUEUE)e->state=QUEUED;
-    if(e->state==FAILED&&c->now>=e->retry&&pending<QUEUE)e->state=QUEUED;
-    if(e->state==QUEUED)pthread_cond_signal(&c->cv);
+    if(e->state==READY&&e->loaded_limit<e->limit&&pending<QUEUE)enqueue(c,e);
+    if(e->state==FAILED&&c->now>=e->retry&&pending<QUEUE)enqueue(c,e);
+    if(e->state==QUEUED)pthread_cond_broadcast(&c->cv);
     out=e->tex;
 done:pthread_mutex_unlock(&c->lock);return out;
 }
@@ -135,7 +156,7 @@ int rh_art_pump(RhArtCache *c,size_t budget){
     for(int i=0;i<CAP;i++){
         Entry *e=&c->e[i];if(e->state!=DECODED&&e->state!=UPLOADING)continue;
         if(e->state==UPLOADING){best=i;break;}
-        if(best<0||e->priority>c->e[best].priority)best=i;
+        if(best<0||e->priority>c->e[best].priority||(e->priority==c->e[best].priority&&e->queued<c->e[best].queued))best=i;
     }
     if(best<0){pthread_mutex_unlock(&c->lock);return 0;}
     Entry *e=&c->e[best];size_t bytes=e->reserved;
