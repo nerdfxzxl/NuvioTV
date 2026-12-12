@@ -79,6 +79,9 @@ internal fun NativeHomeRoute(
                     viewModel.layoutPreferenceDataStore.setNativeRowStyle(profile,key,migrated.encode())
             }
         }
+        val instantFocus by produceState(false,profile) {
+            viewModel.layoutPreferenceDataStore.nativeInstantFocus(profile).collect { value=it }
+        }
         val ready=profileReady&&uiState.layoutPreferencesReady&&rawStyles!=null
         var acknowledged by remember { mutableStateOf(false) }
         var presented by remember { mutableStateOf(false) }
@@ -130,9 +133,9 @@ internal fun NativeHomeRoute(
         val latestProjection by rememberUpdatedState(projection)
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
         val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,
-            uiState.focusedPosterBackdropExpandEnabled,uiState.focusedPosterBackdropExpandDelaySeconds){
+            uiState.focusedPosterBackdropExpandEnabled,instantFocus){
             NativeEngineConfig(labels=uiState.posterLabelsEnabled,hero=uiState.heroSectionEnabled,
-                expand=uiState.focusedPosterBackdropExpandEnabled,instant=uiState.focusedPosterBackdropExpandDelaySeconds==0,
+                expand=uiState.focusedPosterBackdropExpandEnabled,instant=instantFocus,
                 focusBorder=true)
         }
         SideEffect { surface.configure(configuration);surface.menuMask(menuMask) }
@@ -188,6 +191,8 @@ internal fun NativeHomeRoute(
         }
         styleTarget?.let { target ->
             NativeRowStyleDialog(target,styles[target.key]?:target.initial,
+                instantFocus=instantFocus,
+                onInstantFocus={ value -> scope.launch { viewModel.layoutPreferenceDataStore.setNativeInstantFocus(profile,value) } },
                 onChange={ style -> scope.launch { viewModel.layoutPreferenceDataStore.setNativeRowStyle(profile,target.key,style.encode()) } },
                 onDismiss={styleTarget=null},
                 onOptions={
@@ -226,7 +231,7 @@ private val nativeStyles=listOf("Automatic","Portrait poster","Wide feature","Co
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun NativeRowStyleDialog(target:NativeStyleTarget,persisted:NativeStyle,onChange:(NativeStyle)->Unit,
+private fun NativeRowStyleDialog(target:NativeStyleTarget,persisted:NativeStyle,instantFocus:Boolean,onInstantFocus:(Boolean)->Unit,onChange:(NativeStyle)->Unit,
     onDismiss:()->Unit,onOptions:()->Unit){
     var style by remember(target.key){mutableStateOf(persisted)}
     val requester=remember{FocusRequester()}
@@ -243,6 +248,9 @@ private fun NativeRowStyleDialog(target:NativeStyleTarget,persisted:NativeStyle,
             Button(onClick={resize(-50)},modifier=Modifier.focusRequester(requester)){Text("−")}
             Button(onClick={resize(1000-style.size)}){Text("Reset size")}
             Button(onClick={resize(50)}){Text("+")}
+        }
+        Button(onClick={onInstantFocus(!instantFocus)},modifier=Modifier.fillMaxWidth()){
+            Text(if(instantFocus)"Instant focus: On" else "Instant focus: Off")
         }
         LazyColumn(state=list,modifier=Modifier.heightIn(max=250.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             itemsIndexed(visibleIds){_,i->

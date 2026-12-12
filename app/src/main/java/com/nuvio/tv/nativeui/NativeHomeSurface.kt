@@ -271,9 +271,17 @@ internal class NativeHomeSurface(
         }
         private val tick=Runnable { if(!closed.get())try{frame()}catch(t:Throwable){fail(t)} }
         fun applyConfig(){
-            val portrait=width>0&&height>width
-            val c=if(portrait)config.copy(width=1080f,height=1080f*height/width,left=48f,right=1032f,mobile=true)
-                else config.copy(width=1920f,height=1080f,left=54f,right=1816f,mobile=false)
+            // Original Legacy layout.c: mobile canvas uses actual dimensions
+            // divided by the short edge, including landscape phones.
+            val mobile=PhoneNavigationPreferences.available(this@NativeHomeSurface.context)
+            val c=if(mobile&&width>0&&height>0){
+                val shortEdge=minOf(width,height).toFloat()
+                val lw=1080f*width/shortEdge
+                val lh=1080f*height/shortEdge
+                val portrait=height>width
+                config.copy(width=lw,height=lh,left=if(portrait)48f else 54f,
+                    right=lw-(if(portrait)48f else 104f),mobile=true)
+            }else config.copy(width=1920f,height=1080f,left=54f,right=1816f,mobile=false)
             engine?.let { check(it.configure(c)) }
         }
         private fun initEgl(){

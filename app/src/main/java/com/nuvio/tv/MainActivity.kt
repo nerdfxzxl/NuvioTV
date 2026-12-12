@@ -1284,8 +1284,7 @@ open class MainActivity : ComponentActivity() {
                             hasSelectedProfileThisSession = false
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
-                            RebornHomeViewport(enabled = currentRoute == Screen.Home.route &&
-                                LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                            RebornHomeViewport {
                             CompositionLocalProvider(LocalNavViewModelStoreOwner provides navViewModelStoreOwner) {
                                 if (modernSidebarEnabled) {
                                     ModernSidebarScaffold(
@@ -1595,38 +1594,10 @@ private fun SidebarFocusRecoveryEffect(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
-/**
- * A single 16:9 viewport shared by the existing sidebar and NavHost.
- * Keep the same composition/host on all destinations; only Home uses this
- * coordinate system. Other destinations retain their original density and bounds.
- */
+/** Native Home owns responsive logical dimensions. Do not letterbox NavHost. */
 @Composable
-private fun RebornHomeViewport(enabled: Boolean, content: @Composable () -> Unit) {
-    val originalDensity = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().then(if (enabled) Modifier.background(Color.Black) else Modifier),
-        contentAlignment = Alignment.Center
-    ) {
-        val fit = if (enabled) com.nuvio.tv.ui.screens.home.RebornHomeGeometry.fit(maxWidth.value, maxHeight.value) else null
-        val viewportDensity = if (fit != null) Density(originalDensity.density * fit.scale, 1f) else originalDensity
-        val viewportConfiguration = remember(configuration, viewportDensity, fit) {
-            if (fit == null) configuration else Configuration(configuration).apply {
-                screenWidthDp = 960
-                screenHeightDp = 540
-                smallestScreenWidthDp = 540
-                densityDpi = (viewportDensity.density * 160f).toInt()
-            }
-        }
-        Box(modifier = if (fit == null) Modifier.fillMaxSize() else Modifier.width(fit.width.dp).height(fit.height.dp)) {
-            CompositionLocalProvider(
-                LocalDensity provides viewportDensity,
-                LocalConfiguration provides viewportConfiguration,
-                content = content
-            )
-        }
-    }
+private fun RebornHomeViewport(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) { content() }
 }
 
 @Composable

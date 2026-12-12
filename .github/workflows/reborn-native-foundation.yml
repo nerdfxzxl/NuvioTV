@@ -1,9 +1,14 @@
-name: Reborn Native Home 3B Candidate
+name: Reborn Native Home Recovery
 on:
   push:
     branches: [feature/reborn-native-home-replacement]
     paths: ["native/reborn-home/**", "app/src/main/java/com/nuvio/tv/nativeui/**", "app/src/test/java/com/nuvio/tv/nativeui/**", "app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt", "app/src/main/java/com/nuvio/tv/MainActivity.kt", "app/src/main/java/com/nuvio/tv/ui/util/PhoneDpadGestureController.kt", "app/src/main/java/com/nuvio/tv/ui/util/PhoneNavigationWindow.kt", "app/src/test/java/com/nuvio/tv/ui/util/PhoneDpadGestureRecognizerTest.kt", "app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt", "app/build.gradle.kts", "tools/reborn/**", ".github/workflows/reborn-native-foundation.yml"]
   workflow_dispatch:
+    inputs:
+      assemble_apk:
+        description: "Complete signed candidate (P3 only)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -20,24 +25,58 @@ jobs:
         run: |
           git diff --exit-code 4b8b12bac4e4adeb972c242ad8cf4ea68e3d796e -- app native/usenet DV7 ':!app/src/main/java/com/nuvio/tv/nativeui/**' ':!app/src/test/java/com/nuvio/tv/nativeui/**' ':!app/src/main/java/com/nuvio/tv/data/local/LayoutPreferenceDataStore.kt' ':!app/src/main/java/com/nuvio/tv/MainActivity.kt' ':!app/src/main/java/com/nuvio/tv/ui/util/PhoneDpadGestureController.kt' ':!app/src/main/java/com/nuvio/tv/ui/util/PhoneNavigationWindow.kt' ':!app/src/test/java/com/nuvio/tv/ui/util/PhoneDpadGestureRecognizerTest.kt' ':!app/src/main/java/com/nuvio/tv/ui/screens/home/HomeScreen.kt' ':!app/build.gradle.kts'
           git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player DV7
-      - name: Install offscreen GLES test dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri libsdl2-dev libsdl2-ttf-dev fonts-dejavu-core
-      - name: Verify upstream source provenance and compile host tests
+      - name: Early source and script checks
         run: |
           python3 native/reborn-home/check-provenance.py
           python3 tools/reborn/check-native-home.py
+          bash -n tools/reborn/prepare-native-home.sh
+          python3 -m py_compile tools/reborn/*.py
+      - name: Restore verified native Home outputs
+        id: native-cache
+        uses: actions/cache@v4
+        with:
+          path: app/build/generated/reborn-home
+          key: ${{ runner.os }}-reborn-native-verified-v1-ndk29-${{ hashFiles('native/reborn-home/**', 'tools/reborn/prepare-native-home.sh', 'tools/reborn/stage-home-fonts.py', 'app/src/main/java/com/nuvio/tv/nativeui/NativeHomeTransport.kt', '.github/workflows/reborn-native-foundation.yml') }}
+      - name: Restore native compiler cache
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ${{ runner.os }}-reborn-ccache-ndk29-${{ hashFiles('native/reborn-home/**') }}
+          restore-keys: |
+            ${{ runner.os }}-reborn-ccache-ndk29-
+      - name: Restore pinned SDL headers
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: /tmp/reborn-sdl
+          key: ${{ runner.os }}-reborn-sdl-2.30.9-ttf-2.22.0-v1
+      - name: Install offscreen GLES test dependencies
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri libsdl2-dev libsdl2-ttf-dev fonts-dejavu-core ccache
+      - name: Compile and test affected native Home inputs
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: |
           kotlinc app/src/main/java/com/nuvio/tv/nativeui/NativeHomeTransport.kt native/reborn-home/tests/catalog_fixture.kt -include-runtime -d /tmp/reborn-catalog.jar
           java -jar /tmp/reborn-catalog.jar /tmp/reborn-catalog.bin
-          cmake -S native/reborn-home -B /tmp/reborn-home-host -DCMAKE_BUILD_TYPE=Debug -DRH_CATALOG_FIXTURE=/tmp/reborn-catalog.bin
+          cmake -S native/reborn-home -B /tmp/reborn-home-host -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER_LAUNCHER=ccache -DRH_CATALOG_FIXTURE=/tmp/reborn-catalog.bin
           cmake --build /tmp/reborn-home-host --parallel 2
           ctest --test-dir /tmp/reborn-home-host --output-on-failure
       - uses: android-actions/setup-android@v3
+        if: steps.native-cache.outputs.cache-hit != 'true'
         with:
           packages: platform-tools
       - name: Build and stage independent native Home library for all shipped ABIs
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: |
           sdkmanager --install "ndk;29.0.14206865" "cmake;3.22.1"
           bash tools/reborn/prepare-native-home.sh armeabi-v7a arm64-v8a x86 x86_64
+      - name: Check native outputs before reuse
+        run: |
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            test -s "app/build/generated/reborn-home/jniLibs/$abi/libreborn_home.so"
+          done
+          python3 tools/reborn/stage-home-fonts.py
       - uses: actions/upload-artifact@v4
         with:
           name: reborn-native-home-source-libs
@@ -62,7 +101,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
       - name: Generate launcher, banner and wordmark overlays
         run: java -Djava.awt.headless=true tools/reborn/RebornBrand.java
@@ -123,9 +164,17 @@ jobs:
           git diff --exit-code 8450cbef86c882748dfa052fffb9227aa02a0800 -- app/libs app/src/main/cpp app/src/main/java/com/nuvio/tv/core/player app/src/main/java/com/nuvio/tv/ui/screens/player native/usenet DV7
           python3 tools/reborn/check-native-home.py
           git diff --name-only 8450cbef86c882748dfa052fffb9227aa02a0800
-      - name: Verify Usenet Android sidecars
+      - name: Restore verified Usenet binaries
+        id: usenet-cache
+        uses: actions/cache@v4
+        with:
+          path: native/usenet/prebuilt
+          key: ${{ runner.os }}-reborn-usenet-v1-${{ hashFiles('native/usenet/**', 'tests/usenet_prebuilts_test.py') }}
+      - name: Test changed Usenet verification inputs
+        if: steps.usenet-cache.outputs.cache-hit != 'true' || (github.event_name == 'workflow_dispatch' && inputs.assemble_apk)
+        run: python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
+      - name: Verify pinned Usenet binaries
         run: |
-          python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
 
@@ -138,25 +187,31 @@ jobs:
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             test -s "app/build/generated/reborn-home/jniLibs/$abi/libreborn_home.so"
           done
-          ./gradlew :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.nativeui.*' --tests 'com.nuvio.tv.ui.util.PhoneDpadGestureRecognizerTest' :app:mergeFullReleaseNativeLibs :app:mergeFullReleaseAssets --stacktrace
+          ./gradlew --build-cache :app:compileFullReleaseKotlin :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.nativeui.*' --tests 'com.nuvio.tv.ui.util.PhoneDpadGestureRecognizerTest' :app:mergeFullReleaseNativeLibs :app:mergeFullReleaseAssets --stacktrace
           for abi in armeabi-v7a arm64-v8a x86 x86_64; do
             find app/build/intermediates/merged_native_libs -path "*/$abi/libreborn_home.so" -print -quit | grep -q libreborn_home.so
           done
           find app/build/intermediates/assets -name InterDisplay-Regular.ttf -print -quit | grep -q InterDisplay-Regular.ttf
 
       - name: Configure permanent independent signing
+        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
         env:
           REBORN_SIGNING_BUNDLE_BASE64: ${{ secrets.REBORN_SIGNING_BUNDLE_BASE64 }}
         run: python3 tools/reborn/configure-signing.py
       - name: Verify generated release login configuration
+        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
         run: python3 tools/reborn/verify-login-config.py
       - name: Assemble signed 3B candidate
-        run: ./gradlew :app:assembleFullRelease --stacktrace
+        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
+        run: ./gradlew --build-cache :app:assembleFullRelease --stacktrace
       - name: Verify candidate signatures and unchanged playback bridge
+        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
         run: python3 tools/reborn/verify-unified-home-apks.py
       - name: Verify native Home packaging
+        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
         run: python3 tools/reborn/verify-native-home-apks.py
       - name: Upload TV ARM32 candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
         uses: actions/upload-artifact@v7
         with:
           path: dist/Reborn-home-armeabi-v7a.apk
@@ -164,6 +219,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload phone ARM64 candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
         uses: actions/upload-artifact@v7
         with:
           path: dist/Reborn-home-arm64-v8a.apk

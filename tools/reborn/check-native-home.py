@@ -29,3 +29,8 @@ assert expected and styles == re.findall(r'"([^"]+)"',expected.group(1)) and len
 assert "nativeStyles.indices.filter { it!=9 && it!=10 }" in route
 assert len([label for i,label in enumerate(styles) if i not in (9,10)])==18
 print("PASS single native Home route, stable 20 wire IDs, 18 selectable styles and scoped Gradle additions")
+
+assert "RebornHomeGeometry.fit(" not in (app / "MainActivity.kt").read_text()
+assert "instant=instantFocus" in route and "instant=uiState.focusedPosterBackdropExpandDelaySeconds" not in route
+assert "1080f*width/shortEdge" in surface and "1080f*height/shortEdge" in surface
+print("PASS responsive native viewport and independent focus animation preference")

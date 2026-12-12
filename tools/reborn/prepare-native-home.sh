@@ -19,13 +19,14 @@ for abi in "${@:-armeabi-v7a}"; do
   "$cmake" -S native/reborn-home -B "$b" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER_LAUNCHER="$(command -v ccache || true)" \
     -DRH_SDL_INCLUDE="$src/SDL2-2.30.9/include" -DRH_TTF_INCLUDE="$src/SDL2_ttf-2.22.0"
   "$cmake" --build "$b" --parallel 2
   for lib in foundation graphics cache services runtime; do test -s "$b/libreborn_home_$lib.a"; done
   test -s "$b/libreborn_home.so"
   nm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
   "$nm" -D --defined-only "$b/libreborn_home.so" > "$b/exports.txt"
-  for method in Create Configure Attach Detach Destroy Begin Submit Frame Key Activate Request Touch CancelInput Top VideoFrame; do
+  for method in Create Configure Attach Detach Destroy Begin Submit Frame Key Activate Request Touch CancelInput Top VideoFrame MenuMask; do
     grep -q "Java_com_nuvio_tv_nativeui_NativeHomeEngine_native$method$" "$b/exports.txt"
   done
   mkdir -p "$out/$abi"

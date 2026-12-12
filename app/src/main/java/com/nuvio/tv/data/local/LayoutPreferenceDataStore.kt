@@ -89,6 +89,14 @@ class LayoutPreferenceDataStore @Inject constructor(
         return true
     }
 
+    internal fun nativeInstantFocus(profileId:Int):Flow<Boolean> =
+        store(profileId).data.map { it[booleanPreferencesKey("reborn_native_instant_focus")] ?: false }
+
+    internal suspend fun setNativeInstantFocus(profileId:Int,value:Boolean) {
+        if(profileManager.activeProfileId.value != profileId)return
+        store(profileId).edit { it[booleanPreferencesKey("reborn_native_instant_focus")]=value }
+    }
+
     private val gson = Gson()
 
     private val layoutKey = stringPreferencesKey("selected_layout")
