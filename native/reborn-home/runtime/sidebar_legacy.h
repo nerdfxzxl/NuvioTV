@@ -3,13 +3,15 @@
 /* Legacy src/menu.c:827-874,918-1018,1021-1059,1099-1119,
  * 1210-1403; src/menu.h:130-133, pinned 95576465.
  * Host route IDs differ; keep original order and dimensions.
- * Streaming, Guide and Stats need real Android service destinations. */
+ * Guide and Stats need real Android service destinations. */
 #define RH_TV_PAINEL_X 38.0f
 #define RH_TV_PAINEL_Y 38.0f
 #define RH_TV_PAINEL_W 355.0f
 #define RH_TV_RAIO 40.0f
 #define RH_TV_CAB_H 120.0f
 #define RH_TV_LINHA_H 79.0f
+#define RH_TV_STREAM_HEADER 78.0f
+#define RH_TV_STREAM_HINT 42.0f
 #define RH_TV_PILULA_H 74.0f
 #define RH_TV_PAD_X 18.0f
 #define RH_TV_PAD_BASE 14.0f

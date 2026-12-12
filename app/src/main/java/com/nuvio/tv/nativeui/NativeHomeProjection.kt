@@ -40,7 +40,7 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         is ContinueWatchingItem.InProgress -> item.progress.let { p ->
             NativeCard(opaque("cw|${p.contentType}|${p.contentId}|${p.videoId}|${p.season}|${p.episode}"),p.contentType,p.name,
                 NativeTarget.Continue(item),art.register(item.originalPoster?:p.poster),
-                art.register(item.episodeThumbnail?:item.customLandscapePoster?:p.backdrop),art.register(p.logo),
+                art.register((if(state.useEpisodeThumbnailsInCw)item.episodeThumbnail else null)?:item.customLandscapePoster?:p.backdrop),art.register(p.logo),
                 p.episodeTitle.orEmpty(),item.episodeDescription.orEmpty(),
                 (p.progressPercentage.takeIf { it.isFinite() }?:0f).times(100).roundToInt(),p.season?:0,p.episode?:0,
                 remainingMinutes=if(p.duration>0) ((p.remainingTime/60000).coerceIn(0,100000)).toInt() else 0,
@@ -49,7 +49,7 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         is ContinueWatchingItem.NextUp -> item.info.let { p ->
             NativeCard(opaque("cw|${p.contentType}|${p.contentId}|${p.videoId}|${p.season}|${p.episode}"),p.contentType,p.name,
                 NativeTarget.Continue(item),art.register(item.originalPoster?:p.poster),
-                art.register(p.thumbnail?:item.customLandscapePoster?:p.backdrop),art.register(p.logo),
+                art.register((if(state.useEpisodeThumbnailsInCw)p.thumbnail else null)?:item.customLandscapePoster?:p.backdrop),art.register(p.logo),
                 p.episodeTitle.orEmpty(),p.episodeDescription.orEmpty(),0,p.season,p.episode,
                 ratingTenths=rating(p.imdbRating),nextUp=true,airLabel=if(!p.hasAired)p.airDateLabel.orEmpty() else "")
         }

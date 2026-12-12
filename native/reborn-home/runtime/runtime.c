@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 struct RhRuntime {
     RhRenderSession session;
     RhCatalogMailbox mailbox;
@@ -32,6 +33,7 @@ struct RhRuntime {
     RhGesture gesture;
     uint32_t now,ok_since;
     int ok_down,ok_long,gesture_enabled,clock_focus;
+    float clock_w,clock_h,clock_vw,clock_vh,clock_alpha;
     int menu_open,menu_index,menu_mask; float menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_focus[7];
     char profile_name[160],profile_avatar[65]; unsigned profile_color;
     int host_hold;uint32_t host_hold_since,hold_fade_since;float hold_fade;
@@ -121,6 +123,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
     r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=0;
     memset(r->menu_focus,0,sizeof r->menu_focus);r->host_hold=0;r->hold_fade=0;
+    r->clock_w=r->clock_h=r->clock_vw=r->clock_vh=r->clock_alpha=0;
     r->ctx_open=0;r->ctx_alpha=0;r->ctx_dir=0;
     r->video_token[0]=0;r->video_texture=0;r->video_ready=0;
     memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
@@ -672,10 +675,39 @@ static void hero(RhRuntime *r,uint32_t now){
     RhHeroCopy copy=hero_copy_draw(r,c,g->content_x+dAtu*bg.w,y,text_h,copyAlpha,compact,!sliding);
     if(h->hero_focus&&!sliding)hero_points(r,g->width-g->content_x,copy.action+NV_HERO_BOTAO_COMPACTO_H*.5f,n,current,copyAlpha);
 }
-void rh_runtime_menu_mask(RhRuntime *r,int mask){if(r){r->cw_manual=!!(mask&128);r->menu_mask=mask&127;if(!(r->menu_mask&(1<<r->menu_index)))r->menu_index=0;}}
+void rh_runtime_menu_mask(RhRuntime *r,int mask){if(r){r->cw_manual=!!(mask&128);r->menu_mask=mask&127;if(r->menu_index<7&&!(r->menu_mask&(1<<r->menu_index)))r->menu_index=0;}}
+/* Legacy moves the collection named Streaming to a dedicated sidebar
+ * section. Android keeps its source row for stable action resolution. */
+static int streaming_row(const RhRuntime *r){
+    if(!r->active)return -1;
+    for(int i=0;i<r->active->count;i++){
+        const RhServiceRow *s=&r->active->rows[i];
+        if(s->kind==RH_ROW_FOLDER&&s->count>0&&!strcasecmp(s->title,"Streaming"))return i;
+    }
+    return -1;
+}
+static int streaming_count(const RhRuntime *r){
+    int row=streaming_row(r);return row<0?0:r->active->rows[row].count;
+}
+static int menu_move(const RhRuntime *r,int delta){
+    int cur=r->menu_index,n=streaming_count(r);
+    if(cur>=7){
+        if(!n)return 4;
+        if(delta<0&&cur==7)return 4;
+        int next=cur+delta;return next<7?7:next>=7+n?6+n:next;
+    }
+    int next=rh_tv_move(r->menu_mask,cur,delta);
+    return cur==4&&delta>0&&n>0?7:next;
+}
 static void menu_open(RhRuntime *r){r->menu_open=1;r->menu_index=0;r->clock_focus=0;}
 static int menu_select(RhRuntime *r,int id){
-    if(!r->active||id<0||id>6||!(r->menu_mask&(1<<id)))return 0;
+    if(!r->active||id<0)return 0;
+    if(id>=7){
+        int row=streaming_row(r),col=id-7;
+        if(row<0||col>=r->active->rows[row].count)return 0;
+        r->menu_open=0;return rh_runtime_request(r,RH_ACTION_FOLDER,row,col);
+    }
+    if(!(r->menu_mask&(1<<id)))return 0;
     r->menu_open=0;
     RhServiceAction a={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,100+id};
     if(r->cb.action)r->cb.action(r->cb.user,&a);
@@ -746,8 +778,13 @@ static void menu_draw(RhRuntime *r){
         float f=r->menu_open&&r->menu_index==i?1:0;
         r->menu_focus[i]=reduced?f:anim_mola(r->menu_focus[i],f,dt,f>r->menu_focus[i]?NV_MOLA_FOCO:60);
     }
-    float ys[7],total=rh_tv_layout(r->menu_mask,ys),vis=fminf(total,g->height/scale-2*RH_TV_PAINEL_Y);
-    float y0=ys[r->menu_index],want=r->menu_scroll,fh=r->menu_index==6?RH_TV_CAB_H:RH_TV_LINHA_H,slack=RH_TV_LINHA_H*.5f;
+    float ys[7],base=rh_tv_layout(r->menu_mask,ys);
+    int sr=streaming_row(r),sn=streaming_count(r);
+    if(r->menu_index>=7+sn)r->menu_index=4;
+    int expanded=r->menu_index>=7;
+    float section=base-RH_TV_PAD_BASE,total=base+(sn?(expanded?RH_TV_STREAM_HEADER+sn*RH_TV_LINHA_H:RH_TV_STREAM_HINT):0);
+    float vis=fminf(total,g->height/scale-2*RH_TV_PAINEL_Y);
+    float y0=expanded?section+RH_TV_STREAM_HEADER+(r->menu_index-7)*RH_TV_LINHA_H:ys[r->menu_index],want=r->menu_scroll,fh=r->menu_index==6?RH_TV_CAB_H:RH_TV_LINHA_H,slack=RH_TV_LINHA_H*.5f;
     if(y0>=0){if(y0-slack<want)want=y0-slack;if(y0+fh+slack>want+vis)want=y0+fh+slack-vis;}
     want=anim_clamp(want,0,fmaxf(0,total-vis));
     if(v>.001f)r->menu_scroll=anim_mola2_reduzida(&r->menu_scroll_v,r->menu_scroll,want,dt,RH_TV_MOLA_ROLAR,reduced);
@@ -800,6 +837,25 @@ static void menu_draw(RhRuntime *r){
             menu_label(r,rh_tv_names[id],TXT_TV_ROTULO,tx,cy,q.x+q.w-tx-16*scale,scale,color,ac);
         }
         if(r->menu_open&&q.y>=Q.y-1&&q.y+q.h<=Q.y+Q.h+1&&q.y+q.h<=R.y+R.h+1&& (id!=6||(r->menu_mask&64)))menu_hit(r,q,id);
+    }
+    if(sn&&sr>=0){
+        float hx=Q.x+RH_TV_PAD_X*scale,hw=Q.w-2*RH_TV_PAD_X*scale;
+        float hy=top+(section+(expanded?RH_TV_STREAM_HEADER:RH_TV_STREAM_HINT)*.5f)*scale;
+        menu_label(r,expanded?"Streaming":"↓ Streaming",TXT_BODY,hx,hy,hw,scale,0xc8c8c8,ac);
+        if(!expanded&&r->menu_open)menu_hit(r,(RhCardRect){hx,hy-RH_TV_STREAM_HINT*.5f*scale,hw,RH_TV_STREAM_HINT*scale},7);
+        if(expanded)for(int i=0;i<sn;i++){
+            float cy=top+(section+RH_TV_STREAM_HEADER+(i+.5f)*RH_TV_LINHA_H)*scale;
+            RhCardRect q={hx,cy-RH_TV_PILULA_H*.5f*scale,hw,RH_TV_PILULA_H*scale};
+            if(q.y+q.h<Q.y||q.y>Q.y+Q.h)continue;
+            float f=r->menu_index==i+7?1:0;
+            if(f>0)solid(r,q,q.h*.5f,.98f,ac);
+            const RhServiceCard *card=&r->active->rows[sr].cards[i];
+            float cx=q.x+RH_TV_COL_CX*scale,d=48*scale,tx=q.x+RH_TV_ROT_X*scale;
+            RhArtTexture t=rh_art_request(r->art,card->poster,0,5);
+            if(t.tex){RhGlDraw art=draw((RhCardRect){cx-d*.5f,cy-d*.5f,d,d},GFX_AVATAR,ac,0);art.texture=t.tex;art.texture_aspect=t.w/(float)t.h;(void)rh_gl_draw(&r->gl,&art);}
+            menu_label(r,card->title,TXT_TV_ROTULO,tx,cy,q.x+q.w-tx-16*scale,scale,f>.5f?0x161616:0xebebeb,ac);
+            if(r->menu_open&&q.y>=Q.y&&q.y+q.h<=Q.y+Q.h&&q.y+q.h<=R.y+R.h)menu_hit(r,q,7+i);
+        }
     }
     rh_gl_unclip();
 }
@@ -1161,28 +1217,46 @@ void rh_runtime_host_hold(RhRuntime *r,int down,uint32_t now){
     if(down){r->host_hold=1;r->host_hold_since=now;r->hold_fade=0;}
     else if(r->host_hold){r->hold_fade=rh_runtime_hold_progress(r,now);r->hold_fade_since=now;r->host_hold=0;}
 }
+/* Legacy movimento.h MOV_PILULA: second order spring, four substeps. */
+static float clock_spring(float *v,float x,float goal,float dt,int reduced){
+    if(reduced){*v=0;return goal;}
+    dt=fminf(.05f,fmaxf(0,dt));
+    for(int k=0;k<4;k++){
+        float h=dt*.25f,ac=100*(goal-x)-14.4f*(*v);
+        *v+=ac*h;x+=*v*h;
+    }
+    if(fabsf(goal-x)<.0015f&&fabsf(*v)<.02f){*v=0;return goal;}
+    return x;
+}
 static void clock_draw(RhRuntime *r){
     const RhGeometry *g=&r->session.config.geometry;char value[32];time_text(value,sizeof value);
     float progress=rh_runtime_hold_progress(r,r->now);
     /* Legacy menu_relogio_cabe: sidebar already displays the time. */
-    if(r->menu_open&&progress<=0)return;
+    int visible=!r->menu_open||progress>0,reduced=r->session.config.reduced;
     RhTextLine line=rh_text_line(r->text,TXT_PG_RELOGIO,value,1,0xffffff);
     if(!line.tex)return;
-    float w=fmaxf(NV_ILHA_REP_W,line.w+48),h=NV_ILHA_H;
+    float goal=fmaxf(NV_ILHA_REP_W,line.w+48),drop=NV_ILHA_H*.6f;
+    if(r->clock_w<=0)r->clock_w=r->clock_h=drop;
+    r->clock_w=clock_spring(&r->clock_vw,r->clock_w,visible?goal:drop,r->frame_dt,reduced);
+    r->clock_h=clock_spring(&r->clock_vh,r->clock_h,visible?NV_ILHA_H:drop,r->frame_dt,reduced);
+    r->clock_alpha=reduced?(float)visible:anim_mola(r->clock_alpha,(float)visible,r->frame_dt,visible?9:12);
+    float alpha=anim_clamp(r->clock_alpha,0,1),w=fmaxf(1,r->clock_w),h=fmaxf(1,r->clock_h);
+    if(alpha<.005f)return;
     RhCardRect q={g->width-NV_ILHA_MARGEM_D-w,NV_ILHA_Y,w,h};
-    if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,h*.5f,.62f,1,1,1))
-        solid(r,q,h*.5f,.10f,.88f);
+    if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,h*.5f,.62f,alpha,1,1))
+        solid(r,q,h*.5f,.10f,.88f*alpha);
     if(r->clock_focus){
-        RhGlDraw ring=draw(q,GFX_ANEL,1,h*.5f);ring.par[0]=2/h;(void)rh_gl_draw(&r->gl,&ring);
+        RhGlDraw ring=draw(q,GFX_ANEL,alpha,h*.5f);ring.par[0]=2/h;(void)rh_gl_draw(&r->gl,&ring);
     }
     /* central_segurar_pintar: clip an accent-colored pill to its progress. */
     if(progress>.001f){
         rh_gl_clip(&r->gl,q.x,q.y,q.w*progress,q.h);
-        RhGlDraw fill=draw(q,GFX_COR,1,h*.5f);fill.color[0]=.12f;fill.color[1]=.53f;fill.color[2]=.90f;
+        RhGlDraw fill=draw(q,GFX_COR,alpha,h*.5f);fill.color[0]=((r->profile_color>>16)&255)/255.f;fill.color[1]=((r->profile_color>>8)&255)/255.f;fill.color[2]=(r->profile_color&255)/255.f;
         (void)rh_gl_draw(&r->gl,&fill);rh_gl_unclip();
     }
-    (void)rh_text_draw(r->text,line,q.x+(w-line.w)*.5f,q.y+(h-line.h)*.5f,1);
-    if(!r->ctx_open&&r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-3;r->hits[k].col=0;}
+    float content=alpha*anim_clamp((w-line.w)/48,0,1);
+    if(content>.01f&&w>=line.w&&h>=line.h)(void)rh_text_draw(r->text,line,q.x+(w-line.w)*.5f,q.y+(h-line.h)*.5f,content);
+    if(visible&&!r->menu_open&&!r->ctx_open&&alpha>.5f&&r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-3;r->hits[k].col=0;}
 }
 static void gesture_emit(void *user,RhKey key,int down,int repeat);
 static int hit(RhRuntime *r,float x,float y,int *row,int *col){
@@ -1202,7 +1276,7 @@ static int pointer_activate(RhRuntime *r,int held){
        !hit(r,r->pointer_last_x,r->pointer_last_y,&row,&col)||row!=r->pointer_row||col!=r->pointer_col)return 0;
     if(row==-5)return context_touch(r,col,held);
     if(r->ctx_open)return 0;
-    if(row==-4){if(held)return 0;if(col==-1){menu_open(r);return 1;}if(col==-2){r->menu_open=0;return 1;}return menu_select(r,col);}
+    if(row==-4){if(held)return 0;if(col==-1){menu_open(r);return 1;}if(col==-2){r->menu_open=0;return 1;}if(col==7&&r->menu_index<7&&streaming_count(r)>0){r->menu_index=7;return 1;}return menu_select(r,col);}
     if(row==-3){r->menu_open=0;r->clock_focus=1;return rh_runtime_activate(r,held);}
     if(r->menu_open){r->menu_open=0;return 1;}
     r->clock_focus=0;rh_render_touch_select(&r->session,row,col);
@@ -1304,7 +1378,7 @@ RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int m
     if(r->menu_open){
         if(key==RH_NAV_BACK){r->menu_open=0;return RH_HOME_MOVED;}
         if(key==RH_NAV_UP||key==RH_NAV_DOWN){
-            r->menu_index=rh_tv_move(r->menu_mask,r->menu_index,key==RH_NAV_UP?-1:1);return RH_HOME_MOVED;
+            r->menu_index=menu_move(r,key==RH_NAV_UP?-1:1);return RH_HOME_MOVED;
         }
         if(key==RH_NAV_RIGHT){(void)menu_select(r,r->menu_index);return RH_HOME_MOVED;}
         return RH_HOME_NONE;

@@ -151,16 +151,16 @@ internal fun NativeHomeRoute(
         val cwSortMode by viewModel.layoutPreferenceDataStore.continueWatchingSortMode.collectAsStateWithLifecycle(initialValue=com.nuvio.tv.domain.model.ContinueWatchingSortMode.DEFAULT)
         val projection=remember(uiState.homeRows,uiState.catalogRows,uiState.heroItems,
             uiState.continueWatchingItems,uiState.upcomingItems,uiState.heroSectionEnabled,
-            uiState.continueWatchingEnabled,cwReady,styles,cwSortMode,
+            uiState.continueWatchingEnabled,uiState.useEpisodeThumbnailsInCw,cwReady,styles,cwSortMode,
             uiState.posterLibraryMembership,uiState.movieWatchedStatus,uiState.posterLibraryPending,
             uiState.movieWatchedPending,uiState.librarySourceMode) {
             Triple(if(cwReady)uiState else uiState.copy(continueWatchingItems=emptyList(),upcomingItems=emptyList()),styles,cwSortMode)
         }
         val latestProjection by rememberUpdatedState(projection)
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
-        val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,
+        val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,uiState.modernLandscapePostersEnabled,
             uiState.focusedPosterBackdropExpandEnabled,instantFocus){
-            NativeEngineConfig(labels=uiState.posterLabelsEnabled,hero=uiState.heroSectionEnabled,
+            NativeEngineConfig(landscape=uiState.modernLandscapePostersEnabled,labels=uiState.posterLabelsEnabled,hero=uiState.heroSectionEnabled,
                 expand=uiState.focusedPosterBackdropExpandEnabled,instant=instantFocus,
                 focusBorder=true)
         }
