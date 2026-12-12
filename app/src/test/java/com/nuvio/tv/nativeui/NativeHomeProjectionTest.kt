@@ -65,6 +65,15 @@ class NativeHomeProjectionTest {
         assertEquals(1,stats.movies);assertEquals(2,stats.episodes);assertEquals(1,stats.shows);assertEquals(1,stats.activeDays)
         assertEquals(31,stats.days.size);assertEquals(3,stats.days[11])
     }
+    @Test fun playbackReturnRequiresMatchingRecentProgress(){
+        val item=ContinueWatchingItem.InProgress(WatchProgress("movie1","movie","Movie",null,null,null,"movie1",null,null,null,1200000,3600000,20000))
+        val state=HomeUiState(continueWatchingEnabled=true,continueWatchingItems=listOf(item))
+        val n=NativePlaybackReturn(1,"movie1","movie",10000,21000)
+        val snap=projectNativeHome(state,1,1,extras=NativeHomeExtras(resume=n))
+        assertEquals(0,snap.resumeRow);assertEquals(0,snap.resumeCol)
+        assertEquals(-1,projectNativeHome(state,1,2,extras=NativeHomeExtras(resume=n.copy(id="other"))).resumeRow)
+        assertEquals(-1,projectNativeHome(state,1,3,extras=NativeHomeExtras(resume=n.copy(started=50000,returned=60000))).resumeRow)
+    }
     @Test fun latestPausedMovieIsFirstAndDuplicateKeepsNewestProgress(){
         fun progress(id:String,watched:Long,position:Long)=ContinueWatchingItem.InProgress(
             WatchProgress(id,"movie",id,null,null,null,id,null,null,null,position,3600000,watched))

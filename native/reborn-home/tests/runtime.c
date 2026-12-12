@@ -129,6 +129,11 @@ int main(int argc,char **argv){
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==115);
     assert(rh_runtime_frame(r,320,180,20060,.016f,&frame));
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_OPEN&&last.row==-3);
+    assert(rh_runtime_frame(r,320,180,24000,.016f,&frame));
+    assert(rh_runtime_clock_command(r,0));
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==118);
     /* Lose the original context and create an unrelated context before detaching.
      * Old object names may overlap; abandoning must not delete new context GL names. */
     assert(eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));
