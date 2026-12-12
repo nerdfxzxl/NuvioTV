@@ -48,9 +48,32 @@ struct RhRuntime {
     uint64_t pointer_revision;
     int64_t pointer_finger;
     struct {RhCardRect rect;int row,col;} hits[512];
-    unsigned char load_requested[RH_HOME_MAX_ROWS],more_requested[RH_HOME_MAX_ROWS];
+    /* Row-keyed request stamps survive unrelated snapshot revisions. */
+    struct { char key[65]; int count,kind; uint32_t since; } requests[RH_HOME_MAX_ROWS];
     uint32_t rank_requested[RH_HOME_MAX_ROWS],rank_ready[RH_HOME_MAX_ROWS];
 };
+/* Allow one request per row/count within a bounded retry interval. A dropped
+ * stale-revision action can retry, while style, focus and art updates cannot
+ * trigger an immediate duplicate fetch. The host still owns in-flight guards. */
+static void request_page(RhRuntime *r,int kind,int row){
+    const RhServiceRow *s=&r->active->rows[row];
+    int slot=-1;
+    for(int i=0;i<RH_HOME_MAX_ROWS;i++){
+        if(!strcmp(r->requests[i].key,s->key)){slot=i;break;}
+        if(slot<0&&!r->requests[i].key[0])slot=i;
+    }
+    if(slot<0){
+        slot=0;
+        for(int i=1;i<RH_HOME_MAX_ROWS;i++)
+            if((uint32_t)(r->now-r->requests[i].since)>(uint32_t)(r->now-r->requests[slot].since))slot=i;
+    }
+    if(!strcmp(r->requests[slot].key,s->key)&&r->requests[slot].kind==kind&&
+       r->requests[slot].count==s->count&&(uint32_t)(r->now-r->requests[slot].since)<3000u)return;
+    if(rh_runtime_request(r,kind,row,-1)){
+        snprintf(r->requests[slot].key,sizeof r->requests[slot].key,"%s",s->key);
+        r->requests[slot].count=s->count;r->requests[slot].kind=kind;r->requests[slot].since=r->now;
+    }
+}
 static void identity(RhRuntime *r,uint64_t epoch,uint64_t rev){
     pthread_mutex_lock(&r->identity_lock);r->epoch=epoch;r->revision=rev;pthread_mutex_unlock(&r->identity_lock);
 }
@@ -102,7 +125,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     r->video_token[0]=0;r->video_texture=0;r->video_ready=0;
     memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
     memset(&r->gesture,0,sizeof r->gesture);
-    memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
+    memset(r->requests,0,sizeof r->requests);
     /* A new profile immediately retires borrowed renderer storage. */
     (void)rh_service_apply(&r->mailbox,&r->session,&r->active);
     return 1;
@@ -311,7 +334,7 @@ static void row_sink(void *user,const RhRenderRow *row){
     if(row->type==FILEIRA_PALCO)stage_panel(r,row);
     if(row->type==FILEIRA_HEROI_DIVIDIDO)split_panel(r,row);
     if(s->kind==RH_ROW_LOADING){
-        if(!r->load_requested[row->row]){r->load_requested[row->row]=1;(void)rh_runtime_request(r,RH_ACTION_LOAD,row->row,-1);}
+        request_page(r,RH_ACTION_LOAD,row->row);
         const RhRowGeometry *m=&r->session.home.geometry[row->row];
         for(float x=g->content_x;x<g->content_right;x+=m->step)
             solid(r,(RhCardRect){x,row->card_y,m->width,m->height},r->radius,.10f,row->alpha);
@@ -406,9 +429,8 @@ static void card_sink(void *user,const RhRenderCard *card){
     if(r->hit_count<512){int i=r->hit_count++;r->hits[i].rect=q;r->hits[i].row=card->row;r->hits[i].col=card->col;}
     if(card->type==FILEIRA_TOP10&&r->session.rows[card->row].stacked){stack_card(r,row,q,alpha,card->focus);return;}
     if(card->type==FILEIRA_REDONDA)radius=fminf(q.w,q.h)*.5f;
-    if(card->focused&&row->kind==RH_ROW_CATALOG&&row->view_all&&card->col>=row->count-5&&!r->more_requested[card->row]){
-        r->more_requested[card->row]=1;(void)rh_runtime_request(r,RH_ACTION_MORE,card->row,-1);
-    }
+    if(card->focused&&row->kind==RH_ROW_CATALOG&&row->view_all&&card->col>=row->count-5)
+        request_page(r,RH_ACTION_MORE,card->row);
     if(card->view_all){
         solid(r,q,radius,.13f,alpha);
         label(r,"See all",TXT_BODY,q.x+16,q.y+16,q.w-32,alpha);
@@ -1187,7 +1209,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
         memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_year,0,sizeof r->timeline_year);
         identity(r,r->active->epoch,r->active->revision);out->epoch=r->active->epoch;out->revision=r->active->revision;
         context_rebind(r);
-        r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
+        r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
     }
     const RhGeometry *g=&r->session.config.geometry;
     rh_gl_begin(&r->gl,w,h,g->width,g->height);
