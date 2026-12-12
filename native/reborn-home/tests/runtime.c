@@ -40,6 +40,9 @@ int main(int argc,char **argv){
     assert(rh_tv_move(63,0,1)==5&&rh_tv_move(63,5,1)==1&&rh_tv_move(63,0,-1)==0);
     RhCardRect opt=rh_ctx_rect((RhCardRect){400,200,200,300},1920,1080,420,400,30);
     assert(opt.x==630&&opt.y==150&&opt.w==420&&opt.h==400);
+    assert(rh_style_index(11)==9&&!rh_style_visible(9)&&!rh_style_visible(10));
+    assert(rh_dp_to_milli(126)==1000&&rh_milli_to_dp(1000)==126&&rh_dp_to_milli(340)==2698);
+    assert(rh_style_max_dp(16)==340&&rh_style_max_dp(2)==260&&!rh_style_resizable(13));
     assert(argc==2);
     FILE *f=fopen(argv[1],"rb");assert(f&&!fseek(f,0,SEEK_END));
     long n=ftell(f);assert(n>0&&n<RH_WIRE_MAX);rewind(f);
@@ -81,6 +84,19 @@ int main(int argc,char **argv){
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_CW_OPTION&&last.col==2);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,1));
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)); /* Row style */
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED); /* Portrait */
+    assert(rh_runtime_activate(r,1)); /* hold opens size */
+    assert(rh_runtime_key(r,RH_NAV_RIGHT,1,0,0)==RH_HOME_MOVED);
+    rh_runtime_key(r,RH_NAV_RIGHT,0,0,0);
+    assert(rh_runtime_frame(r,320,180,19016,.016f,&frame));
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_STYLE_APPLY&&last.col==11008);
+    assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_request(r,RH_ACTION_LOAD,2,-1)&&last.kind==RH_ACTION_LOAD);
     assert(!rh_runtime_request(r,RH_ACTION_OPEN,2,0));
     assert(rh_runtime_frame(r,320,180,20000,.016f,&frame)&&frame.draws>0);

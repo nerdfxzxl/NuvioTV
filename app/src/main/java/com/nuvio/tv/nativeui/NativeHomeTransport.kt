@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 
-// Wire version RBH3. Native receives only presentation data and opaque tokens.
+// Wire version RBH4. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
 internal const val MAX_NATIVE_ROWS = 248
 internal const val MAX_NATIVE_ITEMS = 10000
 internal const val MAX_NATIVE_WIRE = 16 * 1024 * 1024
@@ -19,7 +19,7 @@ internal fun opaque(value: String): String {
 internal fun validToken(value: String) = value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
 
 internal data class NativeStyle(val selected: Int = 0, val sizes: List<Int> = List(20) { 1000 }) {
-    init { require(selected in 0..19 && sizes.size == 20 && sizes.all { it in 500..2500 }) }
+    init { require(selected in 0..19 && sizes.size == 20 && sizes.all { it in 500..2700 }) }
     val size: Int get() = sizes[selected]
     fun encode() = (listOf(selected) + sizes).joinToString("|")
     // Keep the original wire IDs and per-style slots. Only migrate the selected
@@ -34,7 +34,7 @@ internal data class NativeStyle(val selected: Int = 0, val sizes: List<Int> = Li
     companion object {
         fun decode(raw: String?): NativeStyle {
             val values = raw?.split('|')?.mapNotNull { it.toIntOrNull() } ?: return NativeStyle()
-            return if (values.size == 21 && values[0] in 0..19 && values.drop(1).all { it in 500..2500 })
+            return if (values.size == 21 && values[0] in 0..19 && values.drop(1).all { it in 500..2700 })
                 NativeStyle(values[0], values.drop(1)).migrateSpotlight() else NativeStyle()
         }
     }
@@ -54,7 +54,7 @@ internal class NativeArtworkTokens(private val epoch: Long) {
 }
 internal enum class NativeRowKind { CATALOG, CONTINUE, UPCOMING, FOLDER, LOADING }
 internal enum class NativeActionKind(val wire: Int) {
-    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11), PREVIEW(12), CW_OPTION(14)
+    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11), PREVIEW(12), STYLE_APPLY(13), CW_OPTION(14)
 }
 internal data class NativeAction(val epoch: Long, val revision: Long, val kind: NativeActionKind, val row: Int, val col: Int)
 internal data class NativeCard<T>(
@@ -110,7 +110,7 @@ internal class NativeSnapshot<T,R>(
     fun encode(): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeInt(0x52424833)
+            out.writeInt(0x52424834)
             out.writeLong(epoch);out.writeLong(revision)
             out.writeInt(rows.size);out.writeInt(rows.sumOf { it.cards.size });out.writeInt(heroes.size)
             out.writeInt(restoreRow+1);out.writeInt(restoreCol+1)
@@ -129,6 +129,7 @@ internal class NativeSnapshot<T,R>(
                 out.field(row.key,64);out.field(row.title,512);out.field(row.catalogId,128)
                 out.writeInt(row.kind.ordinal);out.writeInt(row.style.selected);out.writeInt(row.style.size)
                 out.writeInt(row.shape);out.writeInt(if(row.viewAll) 1 else 0);out.writeInt(row.cards.size)
+                row.style.sizes.forEach(out::writeInt)
                 row.cards.forEach(::card)
             }
             heroes.forEach(::card)

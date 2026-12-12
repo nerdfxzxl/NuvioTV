@@ -60,6 +60,9 @@ icons = {
     "aj_play.png": "b7d6956b27001a240a39cd352059073f44327d78",
     "pl_list.png": "64c83784a91abb4a4f1f721d37965a2467f78e54",
     "pl_rotate-ccw.png": "a1849f849b5e7461b5656753cde43a5f08511799",
+    "aj_minus.png": "2a94114a13959529abb19fd96350a5aa1f18a354",
+    "aj_plus.png": "a99b2cbac6dc34ac724ef772407e68a5743e6e5d",
+    "aj_rotate-ccw-clock.png": "3ad5817c3320e305ad2bf4cefca97e4552e34e95",
 }
 icon_dir = out.parent / "icons"
 icon_dir.mkdir(parents=True, exist_ok=True)

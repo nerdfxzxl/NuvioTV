@@ -49,7 +49,7 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
     if(!data||len>RH_WIRE_MAX)return 0;
     Reader rd={data,len};uint32_t magic;int declared=0;
     RhServiceCatalog *c=calloc(1,sizeof *c);if(!c)return 0;
-    if(!u32(&rd,&magic)||magic!=0x52424833u||!u64(&rd,&c->epoch)||!c->epoch||
+    if(!u32(&rd,&magic)||(magic!=0x52424833u&&magic!=0x52424834u)||!u64(&rd,&c->epoch)||!c->epoch||
         !u64(&rd,&c->revision)||!c->revision||!number(&rd,&c->count,RH_HOME_MAX_ROWS)||
         !number(&rd,&declared,RH_HOME_MAX_ITEMS)||!number(&rd,&c->hero_count,RH_HERO_MAX)||
         !number(&rd,&c->restore_row,c->count)||!number(&rd,&c->restore_col,RH_HOME_MAX_ITEMS))goto bad;
@@ -63,10 +63,16 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
         RhServiceRow *r=&c->rows[i];int kind;
         if(!field(&rd,&r->key,64)||!rowkey(r->key)||!field(&rd,&r->title,512)||
             !field(&rd,&r->catalog_id,128)||!number(&rd,&kind,RH_ROW_LOADING)||
-            !number(&rd,&r->preference,FIL_TIPO_N-1)||!number(&rd,&r->size_milli,2500)||
+            !number(&rd,&r->preference,FIL_TIPO_N-1)||!number(&rd,&r->size_milli,2700)||
             r->size_milli<500||!number(&rd,&r->shape,2)||!number(&rd,&r->view_all,1)||
             !number(&rd,&r->count,declared-total))goto bad;
         r->kind=(RhServiceRowKind)kind;
+        for(int t=0;t<FIL_TIPO_N;t++){
+            r->style_sizes[t]=1000;
+            if(magic==0x52424834u&&(!number(&rd,&r->style_sizes[t],2700)||r->style_sizes[t]<500))goto bad;
+        }
+        if(magic==0x52424834u&&r->style_sizes[r->preference]!=r->size_milli)goto bad;
+        r->style_sizes[r->preference]=r->size_milli;
         for(int k=0;k<i;k++)if(!strcmp(c->rows[k].key,r->key))goto bad;
         if(r->kind==RH_ROW_LOADING&&r->count)goto bad;
         total+=r->count;r->cards=calloc((size_t)r->count,sizeof *r->cards);
@@ -114,7 +120,7 @@ int rh_catalog_prepare(RhServiceCatalog *c,const RhRenderConfig *cfg){
     c->home=(RhHomeSnapshot){c->home_rows,c->count,cfg->geometry.hero_enabled&&c->hero_count>0,c->revision};return 1;
 }
 int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServiceAction *out){
-    if(!c||!out||kind<RH_ACTION_OPEN||(kind>RH_ACTION_STYLE&&kind!=RH_ACTION_CW_OPTION))return 0;
+    if(!c||!out||kind<RH_ACTION_OPEN||(kind>RH_ACTION_STYLE&&kind!=RH_ACTION_CW_OPTION&&kind!=RH_ACTION_STYLE_APPLY))return 0;
     if(kind==RH_ACTION_HERO||(kind==RH_ACTION_FOCUS&&row==-1)){if(row!=-1||col<0||col>=c->hero_count)return 0;}
     else {
         if(row<0||row>=c->count)return 0;
@@ -123,6 +129,11 @@ int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServi
             if(kind==RH_ACTION_LOAD&&r->kind!=RH_ROW_LOADING)return 0;
             if(kind==RH_ACTION_MORE&&r->kind!=RH_ROW_CATALOG)return 0;
         } else if(kind==RH_ACTION_SEE_ALL){if((!r->view_all&&!(c->configs[row].stacked&&r->kind==RH_ROW_CATALOG))||col!=r->count)return 0;}
+        else if(kind==RH_ACTION_STYLE_APPLY){
+            int t=col/10000,m=col%10000;
+            if(col<0||t<0||t>=FIL_TIPO_N||t==9||t==10||m<500||m>2700||
+                (r->kind!=RH_ROW_CATALOG&&r->kind!=RH_ROW_FOLDER))return 0;
+        }
         else if(kind==RH_ACTION_CW_OPTION){
             if(col<0||col/8>=r->count||col%8>4||(r->kind!=RH_ROW_CONTINUE&&r->kind!=RH_ROW_UPCOMING))return 0;
         }
@@ -132,4 +143,23 @@ int rh_catalog_action(const RhServiceCatalog *c,int kind,int row,int col,RhServi
         else if(kind==RH_ACTION_STYLE&&r->kind!=RH_ROW_CATALOG&&r->kind!=RH_ROW_FOLDER)return 0;
     }
     *out=(RhServiceAction){c->epoch,c->revision,kind,row,col};return 1;
+}
+
+int rh_catalog_preview_style(const RhServiceCatalog *c,int row,int preference,int milli,RhRowConfig *out,TipoFileira *type){
+    if(!c||!out||!type||row<0||row>=c->count||preference<0||preference>=FIL_TIPO_N||preference==9||preference==10||milli<500||milli>2700)return 0;
+    const RhServiceRow *target=&c->rows[row];
+    if(target->kind!=RH_ROW_CATALOG&&target->kind!=RH_ROW_FOLDER)return 0;
+    RhAutoRow policy[RH_HOME_MAX_ROWS];
+    for(int i=0;i<c->count;i++){
+        const RhServiceRow *r=&c->rows[i];int p=i==row?preference:r->preference;TipoFileira t;
+        if(r->kind==RH_ROW_FOLDER)t=FILEIRA_CATALOGOS;
+        else if(p)t=reborn_tipoDaEscolha(p);
+        else if(r->kind==RH_ROW_CONTINUE||r->kind==RH_ROW_UPCOMING)t=FILEIRA_CONTINUE;
+        else t=rh_catalog_profile(r->title);
+        policy[i]=(RhAutoRow){r->key,r->title,r->catalog_id,r->count,p,r->kind==RH_ROW_CATALOG,t};
+    }
+    rh_dynamic_auto(policy,c->count);*type=policy[row].type;*out=c->configs[row];
+    out->preference=preference;out->size_factor=milli/1000.f;out->stacked=*type==FILEIRA_TOP10;
+    if(target->kind==RH_ROW_FOLDER)out->variant.folder_style=preference?reborn_tipoDaEscolha(preference):FILEIRA_CATALOGOS;
+    return 1;
 }

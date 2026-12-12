@@ -6,7 +6,7 @@ fun main(args: Array<String>) {
     val token=art.register("https://example.invalid/private?token=TEST_SECRET")
     val a=NativeCard(opaque("A"),"movie","First","detail-A",poster=token)
     val b=NativeCard(opaque("B"),"series","Second","detail-B",poster=token,season=1,episode=2)
-    val row=NativeRow(opaque("catalog"),"Trending","trending",NativeRowKind.CATALOG,"catalog-target",listOf(a,b,a,b,a),viewAll=true)
+    val row=NativeRow(opaque("catalog"),"Trending","trending",NativeRowKind.CATALOG,"catalog-target",listOf(a,b,a,b,a),style=NativeStyle(0,List(20){if(it==19)1200 else 1000}),viewAll=true)
     val cw=NativeRow("continue_watching","Continue Watching","",NativeRowKind.CONTINUE,"history",listOf(b))
     val loading=NativeRow<String,String>(opaque("loading"),"Loading","",NativeRowKind.LOADING,"lazy",emptyList())
     val folder=NativeRow(opaque("folder"),"Folders","",NativeRowKind.FOLDER,"folder-row",listOf(a),shape=1)

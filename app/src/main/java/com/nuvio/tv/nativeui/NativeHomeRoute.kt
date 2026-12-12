@@ -3,9 +3,6 @@ package com.nuvio.tv.nativeui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,7 +10,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -88,7 +84,6 @@ internal fun NativeHomeRoute(
         var acknowledged by remember { mutableStateOf(false) }
         var presented by remember { mutableStateOf(false) }
         var failure by remember { mutableStateOf<String?>(null) }
-        var styleTarget by remember { mutableStateOf<NativeStyleTarget?>(null) }
         var cwTarget by remember { mutableStateOf<ContinueWatchingItem?>(null) }
         var preview by remember { mutableStateOf<NativeFocusedTitle?>(null) }
         var resumed by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -107,7 +102,12 @@ internal fun NativeHomeRoute(
         val actionHandler by rememberUpdatedState<(NativeAction)->Unit>({ a ->
             if(service.accepts(a)){
                 when(a.kind){
-                    NativeActionKind.HOST -> if(a.col in 100..106)hostCommand(a.col-100) else if(a.col==3)hostCommand(2)
+                    NativeActionKind.HOST -> when {
+                        a.col in 100..106 -> hostCommand(a.col-100)
+                        a.col==3 -> hostCommand(2)
+                        a.col==107||a.col==108 -> { scope.launch { viewModel.layoutPreferenceDataStore.setNativeInstantFocus(profile,a.col==108) }; Unit }
+                        else -> Unit
+                    }
                     NativeActionKind.PREVIEW -> preview=service.preview(a)
                     NativeActionKind.CW_OPTION -> {
                         val item=(service.row(a)?.cards?.getOrNull(a.col/8)?.target as? NativeTarget.Continue)?.item
@@ -123,8 +123,15 @@ internal fun NativeHomeRoute(
                             else -> Unit
                         }
                     }
-                    NativeActionKind.STYLE -> service.row(a)?.let { row ->
-                        styleTarget=NativeStyleTarget(row.key,row.title,row.style,row.cards.getOrNull(a.col)?.target)
+                    NativeActionKind.STYLE -> Unit
+                    NativeActionKind.STYLE_APPLY -> service.row(a)?.let { row ->
+                        val id=a.col/10000;val size=a.col%10000
+                        if(row.kind in listOf(NativeRowKind.CATALOG,NativeRowKind.FOLDER)&&id in 0..19&&id !in listOf(9,10)&&size in 500..2700){
+                            val prior=styles[row.key]?:row.style
+                            val sizes=prior.sizes.toMutableList();sizes[id]=size
+                            val edited=NativeStyle(id,sizes)
+                            scope.launch { viewModel.layoutPreferenceDataStore.setNativeRowStyle(profile,row.key,edited.encode()) }
+                        }
                     }
                     else -> {service.rememberFocus(a);service.dispatch(a,actions)}
                 }
@@ -179,7 +186,7 @@ internal fun NativeHomeRoute(
         val scrollToTop by viewModel.scrollToTopTrigger.collectAsStateWithLifecycle()
         var observedTop by remember { mutableStateOf(scrollToTop) }
         LaunchedEffect(scrollToTop){if(observedTop!=scrollToTop){observedTop=scrollToTop;surface.top()}}
-        val modal=styleTarget!=null||cwTarget!=null
+        val modal=cwTarget!=null
         val previewEnabled=ready&&resumed&&!sidebar&&!modal&&uiState.focusedPosterBackdropTrailerEnabled
         val selected=preview
         var requested by remember(selected?.token){mutableStateOf(false)}
@@ -205,22 +212,6 @@ internal fun NativeHomeRoute(
                     failure?.let { Text("Native Home could not start: $it",color=Color.White) }
                 }
         }
-        styleTarget?.let { target ->
-            NativeRowStyleDialog(target,styles[target.key]?:target.initial,
-                instantFocus=instantFocus,
-                onInstantFocus={ value -> scope.launch { viewModel.layoutPreferenceDataStore.setNativeInstantFocus(profile,value) } },
-                onChange={ style -> scope.launch { viewModel.layoutPreferenceDataStore.setNativeRowStyle(profile,target.key,style.encode()) } },
-                onDismiss={styleTarget=null},
-                onOptions={
-                    styleTarget=null
-                    when(val item=target.item){
-                        is NativeTarget.Title -> onCatalogItemLongPress(item.item,item.addonBaseUrl)
-                        is NativeTarget.Continue -> cwTarget=item.item
-                        is NativeTarget.Folder -> onNavigateToFolderDetail(item.collectionId,item.folderId)
-                        null -> Unit
-                    }
-                })
-        }
         cwTarget?.let { item ->
             NativeContinueDialog(item,showContinueWatchingManualPlayOption,
                 onDismiss={cwTarget=null},
@@ -237,51 +228,6 @@ internal fun NativeHomeRoute(
                 onWatched={cwTarget=null;viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item))})
         }
     }
-}
-
-private data class NativeStyleTarget(val key:String,val title:String,val initial:NativeStyle,val item:NativeTarget?)
-private val nativeStyles=listOf("Automatic","Portrait poster","Wide feature","Collection","Service",
-    "Stacked ranking","4:3 spotlight","Numbered ranking","Banner with title","Medium 4:3 spotlight",
-    "Large 4:3 spotlight","Timeline","Poster with details","Stage","Round","Hero","Big poster",
-    "Split hero","Smaller big poster","Larger big poster")
-
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-private fun NativeRowStyleDialog(target:NativeStyleTarget,persisted:NativeStyle,instantFocus:Boolean,onInstantFocus:(Boolean)->Unit,onChange:(NativeStyle)->Unit,
-    onDismiss:()->Unit,onOptions:()->Unit){
-    var style by remember(target.key){mutableStateOf(persisted)}
-    val requester=remember{FocusRequester()}
-    val visibleIds=nativeStyles.indices.filter { it!=9 && it!=10 }
-    val list=rememberLazyListState(initialFirstVisibleItemIndex=(visibleIds.indexOf(style.selected)-2).coerceAtLeast(0))
-    fun change(next:NativeStyle){style=next;onChange(next)}
-    fun resize(delta:Int){
-        val sizes=style.sizes.toMutableList()
-        sizes[style.selected]=(style.size+delta).coerceIn(500,2500)
-        change(style.copy(sizes=sizes))
-    }
-    NuvioDialog(onDismiss=onDismiss,title=target.title,subtitle="Row style · ${style.size/10}%"){
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Button(onClick={resize(-50)},modifier=Modifier.focusRequester(requester)){Text("−")}
-            Button(onClick={resize(1000-style.size)}){Text("Reset size")}
-            Button(onClick={resize(50)}){Text("+")}
-        }
-        Button(onClick={onInstantFocus(!instantFocus)},modifier=Modifier.fillMaxWidth()){
-            Text(if(instantFocus)"Instant focus: On" else "Instant focus: Off")
-        }
-        LazyColumn(state=list,modifier=Modifier.heightIn(max=250.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            itemsIndexed(visibleIds){_,i->
-                val label=nativeStyles[i]
-                Button(onClick={change(style.copy(selected=i))},modifier=Modifier.fillMaxWidth()){
-                    Text(if(i==style.selected)"✓ $label" else label)
-                }
-            }
-        }
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            if(target.item!=null)Button(onClick=onOptions){Text("Title options")}
-            Button(onClick=onDismiss){Text("Done")}
-        }
-    }
-    LaunchedEffect(target.key){requester.requestFocus()}
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class)

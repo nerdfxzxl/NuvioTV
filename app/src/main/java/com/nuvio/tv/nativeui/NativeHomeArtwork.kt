@@ -42,7 +42,10 @@ internal class NativeHomeArtwork(
         "d92df7f15abd4422b66856530b533b88e2bace9e000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_ellipsis.png",
         "b7d6956b27001a240a39cd352059073f44327d78000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_play.png",
         "64c83784a91abb4a4f1f721d37965a2467f78e54000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_list.png",
-        "a1849f849b5e7461b5656753cde43a5f08511799000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_rotate-ccw.png"
+        "a1849f849b5e7461b5656753cde43a5f08511799000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_rotate-ccw.png",
+        "2a94114a13959529abb19fd96350a5aa1f18a354000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_minus.png",
+        "a99b2cbac6dc34ac724ef772407e68a5743e6e5d000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_plus.png",
+        "3ad5817c3320e305ad2bf4cefca97e4552e34e95000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_rotate-ccw-clock.png"
     )
     private fun resolveUrl(e:Long,r:Long,key:String):String?=icons[key] ?: profileArt?.takeIf { it.first==key }?.second ?: resolve(e,r,key)
     fun close(){job.cancel()}

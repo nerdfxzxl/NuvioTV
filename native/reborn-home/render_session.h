@@ -26,6 +26,8 @@ typedef struct {
     RhRenderRowState state[RH_HOME_MAX_ROWS];
     RhExpansion expansion;
     int stage_split,geometry_dirty,free_y,user_interacted,restored;
+    int style_preview_row;
+    TipoFileira style_preview_type;
     unsigned char free_x[RH_HOME_MAX_ROWS];
 } RhRenderSession;
 typedef struct {
@@ -48,6 +50,7 @@ void rh_render_reset(RhRenderSession *s,const RhRenderConfig *config);
  * host supplies resolved row types and immutable item identities. */
 int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *snapshot,const RhRowConfig *rows);
 int rh_render_configure(RhRenderSession *s,const RhRenderConfig *config);
+int rh_render_preview_style(RhRenderSession *s,int row,TipoFileira type,const RhRowConfig *cfg,int preview);
 enum {RH_SCROLL_NONE=-3,RH_SCROLL_HERO=-2,RH_SCROLL_Y=-1};
 /* Free-touch offsets remain owned by the render session until a remote
  * action resumes from the currently visible content (not the old focus). */

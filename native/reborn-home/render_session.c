@@ -9,7 +9,7 @@
 static int split(const RhRenderSession *s){
     int r=s->home.focus.fileira;
     return r>=0 && r<s->home.snapshot.count &&
-        rh_dynamic_stage_split(s->home.hero_focus,s->home.snapshot.rows[r].geometry.type);
+        rh_dynamic_stage_split(s->home.hero_focus,r==s->style_preview_row?s->style_preview_type:s->home.snapshot.rows[r].geometry.type);
 }
 static RhGeometryVariant variant(const RhRenderSession *s,const RhRowConfig *row,int stage){
     RhGeometryVariant v=row->variant;v.mobile=s->config.mobile;v.stage_split=stage;return v;
@@ -17,23 +17,24 @@ static RhGeometryVariant variant(const RhRenderSession *s,const RhRowConfig *row
 static int measure(const RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConfig *rows,int stage,RhRowGeometry *out){
     for(int i=0;i<p->count;i++){
         RhGeometryVariant v=variant(s,&rows[i],stage);
-        if(!rh_dynamic_measure_variant(&s->config.geometry,&v,p->rows[i].geometry.type,
+        if(!rh_dynamic_measure_variant(&s->config.geometry,&v,i==s->style_preview_row?s->style_preview_type:p->rows[i].geometry.type,
             rows[i].preference,rows[i].size_factor,rows[i].stacked,&out[i]))return 0;
     }
     return 1;
 }
 void rh_render_reset(RhRenderSession *s,const RhRenderConfig *cfg){
     memset(s,0,sizeof *s);rh_home_reset(&s->home);rh_expansion_reset(&s->expansion);
-    s->config=*cfg;s->geometry_dirty=1;
+    s->config=*cfg;s->geometry_dirty=1;s->style_preview_row=-1;
 }
 int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConfig *rows){
     if(!s || !p || p->count<0 || p->count>RH_HOME_MAX_ROWS || (p->count && (!p->rows || !rows)))return 0;
     RhRowGeometry g[RH_HOME_MAX_ROWS];
-    if(!measure(s,p,rows,0,g) || !measure(s,p,rows,1,g))return 0;
+    int old_preview=s->style_preview_row;s->style_preview_row=-1;
+    if(!measure(s,p,rows,0,g) || !measure(s,p,rows,1,g)){s->style_preview_row=old_preview;return 0;}
     RhHomeSnapshot previous=s->home.snapshot;
     RhExpansion expansion=s->expansion;
     RhRenderRowState *keep=p->count?calloc((size_t)p->count,sizeof *keep):NULL;
-    if(!rh_home_publish(&s->home,p)){free(keep);return 0;}
+    if(!rh_home_publish(&s->home,p)){s->style_preview_row=old_preview;free(keep);return 0;}
     int exp_row=-1,exp_col=-1;
     unsigned char free_keep[RH_HOME_MAX_ROWS]={0},stack_keep[RH_HOME_MAX_ROWS]={0};
     /* Metadata and pagination publications must not collapse the focused
@@ -83,6 +84,17 @@ static int refresh(RhRenderSession *s){
     if(!s->geometry_dirty && stage==s->stage_split)return 1;
     if(!measure(s,&s->home.snapshot,s->rows,stage,s->home.geometry))return 0;
     s->stage_split=stage;s->geometry_dirty=0;return 1;
+}
+int rh_render_preview_style(RhRenderSession *s,int row,TipoFileira type,const RhRowConfig *cfg,int preview){
+    if(!s||!cfg||row<0||row>=s->home.snapshot.count)return 0;
+    int changed=s->rows[row].preference!=cfg->preference||s->rows[row].stacked!=cfg->stacked||s->home.geometry[row].type!=type;
+    s->rows[row]=*cfg;s->style_preview_row=preview?row:-1;s->style_preview_type=type;
+    const RhHomeRow *r=&s->home.snapshot.rows[row];int n=cfg->stacked&&r->count?1:r->count+r->view_all;
+    s->home.focus.nColunas[row]=n;
+    if(s->home.focus.colunaLembrada[row]>=n)s->home.focus.colunaLembrada[row]=n>0?n-1:0;
+    if(s->home.focus.fileira==row&&s->home.focus.coluna>=n)s->home.focus.coluna=n>0?n-1:0;
+    if(changed){memset(&s->state[row],0,sizeof s->state[row]);rh_expansion_reset(&s->expansion);}
+    s->geometry_dirty=1;return refresh(s);
 }
 int rh_render_stack_open(RhRenderSession *s,int row){
     if(!s||row<0||row>=s->home.snapshot.count||!s->rows[row].stacked)return 0;
