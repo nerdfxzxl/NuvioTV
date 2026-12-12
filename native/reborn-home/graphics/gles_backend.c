@@ -80,12 +80,22 @@ void rh_gl_destroy(RhGles *g){
 void rh_gl_begin(RhGles *g,int w,int h,float lw,float lh){
     g->width=w;g->height=h;g->logical_w=lw;g->logical_h=lh;
     g->mode=-1;g->texture=0;g->blend=1;g->draws=g->program_changes=g->texture_binds=0;
-    g->glass_passes=g->glass_captures=0;
+    g->glass_passes=g->glass_captures=g->glass_reuses=0;g->scene_tracked=0;
     glViewport(0,0,w,h);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
     glBindBuffer(GL_ARRAY_BUFFER,g->vbo);glEnableVertexAttribArray(0);
     glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,(const void *)0);
     glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,0);
+}
+static uint64_t scene_mix(uint64_t h,const void *p,size_t n){
+    const unsigned char *b=p;for(size_t i=0;i<n;i++){h^=b[i];h*=UINT64_C(1099511628211);}return h;
+}
+void rh_gl_track_black_scene(RhGles *g){
+    g->scene_tracked=1;g->scene_hash=UINT64_C(1469598103934665603);
+    g->scene_hash=scene_mix(g->scene_hash,&g->width,sizeof g->width);
+    g->scene_hash=scene_mix(g->scene_hash,&g->height,sizeof g->height);
+    g->scene_hash=scene_mix(g->scene_hash,&g->logical_w,sizeof g->logical_w);
+    g->scene_hash=scene_mix(g->scene_hash,&g->logical_h,sizeof g->logical_h);
 }
 void rh_gl_clip(RhGles *g,float x,float y,float w,float h){
     float sx=g->width/g->logical_w,sy=g->height/g->logical_h;
@@ -96,9 +106,10 @@ void rh_gl_clip(RhGles *g,float x,float y,float w,float h){
     if(r>g->width)r=g->width;
     if(t>g->height)t=g->height;
     glEnable(GL_SCISSOR_TEST);glScissor(l,b,r>l?r-l:0,t>b?t-b:0);
+    if(g->scene_tracked){int box[4]={l,b,r,t};g->scene_hash=scene_mix(g->scene_hash,box,sizeof box);}
 }
 void rh_gl_unclip(void){glDisable(GL_SCISSOR_TEST);}
-void rh_gl_forget_texture(RhGles *g){if(g)g->texture=~(GLuint)0;}
+void rh_gl_forget_texture(RhGles *g){if(g){g->texture=~(GLuint)0;g->texture_epoch++;g->glass_valid=0;}}
 /* Pinned Legacy gfx.c vidHash32/vidRuidoPreparar. */
 #define RH_VID_NOISE_N 256
 static unsigned glass_hash32(unsigned x){
@@ -178,7 +189,16 @@ int rh_gl_draw(RhGles *g,const RhGlDraw *d){
     if(d->texture!=g->texture){glBindTexture(GL_TEXTURE_2D,d->texture);g->texture=d->texture;g->texture_binds++;}
     int blend=!d->opaque;
     if(blend!=g->blend){if(blend)glEnable(GL_BLEND);else glDisable(GL_BLEND);g->blend=blend;}
-    glDrawArrays(GL_TRIANGLE_STRIP,0,4);g->draws++;return 1;
+    glDrawArrays(GL_TRIANGLE_STRIP,0,4);g->draws++;
+    if(g->scene_tracked){
+        /* Hash semantic draw fields, not struct padding. Include actual clipping. */
+        g->scene_hash=scene_mix(g->scene_hash,&d->mode,sizeof d->mode);
+        g->scene_hash=scene_mix(g->scene_hash,&d->texture,sizeof d->texture);
+        float vals[]={d->x,d->y,d->w,d->h,d->radius,d->texture_aspect,d->color[0],d->color[1],d->color[2],d->color[3],d->focus,d->par[0],d->par[1],d->border,d->reflex,d->cover,d->dither,d->light,d->background[0],d->background[1],d->background[2],d->glass_tint};
+        int flags[]={d->opaque,d->glass_bar,glIsEnabled(GL_SCISSOR_TEST)};
+        g->scene_hash=scene_mix(g->scene_hash,vals,sizeof vals);g->scene_hash=scene_mix(g->scene_hash,flags,sizeof flags);
+    }
+    return 1;
 }
 
 /* Legacy gfx.c VID_VS, VID_FS, vidAlvo, vidCapturar:
@@ -217,6 +237,7 @@ static int glass_target(GLuint *t,GLuint *f,int w,int h){
     return 0;
 }
 static void glass_release_targets(RhGles *g){
+    g->glass_valid=0;
     glDeleteTextures(1,&g->glass_scene);g->glass_scene=0;
     glDeleteTextures(4,g->glass_tex);glDeleteFramebuffers(4,g->glass_fbo);
     memset(g->glass_tex,0,sizeof g->glass_tex);memset(g->glass_fbo,0,sizeof g->glass_fbo);
@@ -253,6 +274,12 @@ static void glass_pass(RhGles *g,GLuint src,int dst,int w,int h,const float uv[4
     g->glass_passes++;
 }
 static GLuint glass_capture(RhGles *g,float x,float y,float w,float h){
+    float region[4]={x,y,w,h};
+    uint64_t key=scene_mix(g->scene_hash,&g->texture_epoch,sizeof g->texture_epoch);
+    if(g->scene_tracked&&g->glass_valid&&g->glass_hash==key&&g->glass_w==g->width&&g->glass_h==g->height&&!memcmp(region,g->glass_region,sizeof region)){
+        g->glass_reuses++;return g->glass_tex[3];
+    }
+    g->glass_valid=0;
     GLint fbo=0,vp[4];glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fbo);glGetIntegerv(GL_VIEWPORT,vp);
     GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST),blend=glIsEnabled(GL_BLEND);
     glActiveTexture(GL_TEXTURE0);GLuint result=0;
@@ -279,13 +306,13 @@ static GLuint glass_capture(RhGles *g,float x,float y,float w,float h){
             }
             glass_pass(g,g->glass_tex[1],2,qw,qh,uv,.35f/qw,.35f/qh);
             glass_pass(g,g->glass_tex[2],3,qw,qh,uv,.75f/qw,.75f/qh);
-            if(glGetError()==GL_NO_ERROR){result=g->glass_tex[3];g->glass_captures++;}
+            if(glGetError()==GL_NO_ERROR){result=g->glass_tex[3];g->glass_captures++;g->glass_valid=g->scene_tracked;g->glass_hash=key;memcpy(g->glass_region,region,sizeof region);}
         }
     }
     glBindFramebuffer(GL_FRAMEBUFFER,(GLuint)fbo);glViewport(vp[0],vp[1],vp[2],vp[3]);
     if(scissor)glEnable(GL_SCISSOR_TEST);else glDisable(GL_SCISSOR_TEST);
     if(blend)glEnable(GL_BLEND);else glDisable(GL_BLEND);
-    g->mode=-1;g->blend=blend;rh_gl_forget_texture(g);
+    g->mode=-1;g->blend=blend;g->texture=~(GLuint)0;
     return result;
 }
 int rh_gl_glass(RhGles *g,float x,float y,float w,float h,float radius,float tint,float alpha,int bar,int frost){
@@ -335,6 +362,8 @@ int rh_gl_video(RhGles *g,GLuint texture,const float matrix[16],float aspect,flo
     glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_EXTERNAL_OES,texture);
     if(!g->blend){glEnable(GL_BLEND);g->blend=1;}
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);g->draws++;
+    /* A video frame changes even if its external texture name is stable. */
+    g->scene_tracked=0;g->glass_valid=0;
     glBindTexture(GL_TEXTURE_EXTERNAL_OES,0);
     return 1;
 #else

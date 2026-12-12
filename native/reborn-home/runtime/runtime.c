@@ -457,8 +457,14 @@ static void card_sink(void *user,const RhRenderCard *card){
         const char *key=row->kind==RH_ROW_FOLDER?first(s->poster,s->backdrop):
             wide?first(s->backdrop,s->poster):first(s->poster,s->backdrop);
         if(card->focused&&expandable)(void)rh_art_request(r->art,s->logo,0,3);
-        RhArtTexture ready=rh_art_request(r->art,key,0,card->focused?3:1);
-        artwork(r,key,q,0,card->focused?3:1,alpha,card->focus,radius);
+        int priority=card->focused?3:1;
+        RhArtTexture ready=rh_art_request(r->art,key,0,priority);
+        const char *alternate=wide?s->poster:s->backdrop;
+        if(!ready.tex&&alternate&&*alternate&&(!key||strcmp(key,alternate))){
+            RhArtTexture fallback=rh_art_request(r->art,alternate,0,priority);
+            if(fallback.tex){key=alternate;ready=fallback;}
+        }
+        artwork(r,key,q,0,priority,alpha,card->focus,radius);
         if(!ready.tex && !wide && row->kind!=RH_ROW_CONTINUE && row->kind!=RH_ROW_UPCOMING)
             block(r,s->title,TXT_BODY,q.x+12,q.y+q.h*.40f,q.w-24,q.h*.50f,alpha*.84f);
         if(card->focused&&expandable&&card->open>.95f&&!r->clock_focus)video_draw(r,s,q,radius,alpha);
@@ -1072,11 +1078,25 @@ static void context_draw(RhRuntime *r){
     }
     w=fminf(w,600);float h=2*RH_CTX_PAD+RH_CTX_HEADER+n*(RH_CTX_LINE+RH_CTX_GAP);
     RhCardRect q=rh_ctx_rect(r->ctx_anchor,g->width,g->height,w,h,RH_CTX_SIDE);
+    RhCardRect info={0};
+    int show_info=r->active->rows[r->ctx_row].kind==RH_ROW_CATALOG&&
+        rh_ctx_info_rect(r->ctx_anchor,g->width,g->height,&q,&info);
     float line=fminf(RH_CTX_LINE,(q.h-2*RH_CTX_PAD-RH_CTX_HEADER)/fmaxf(1,n)-RH_CTX_GAP);
     if(line<16)return;
     solid(r,(RhCardRect){0,0,g->width,g->height},0,0,.5f*a);
-    context_glass(r,q,RH_CTX_RADIUS,a);
-    context_hit(r,(RhCardRect){0,0,g->width,g->height},-1);context_hit(r,q,-2);
+    context_hit(r,(RhCardRect){0,0,g->width,g->height},-1);
+    if(show_info){
+        context_glass(r,info,RH_CTX_RADIUS,a);context_hit(r,info,-2);
+        float pad=34.f,iw=info.w-2*pad,ih=fminf(190.f,info.h*.43f);
+        RhCardRect art={info.x+pad,info.y+pad,iw,ih};
+        artwork(r,first(c->backdrop,c->poster),art,0,3,a,1,18);
+        RhGlDraw veil=draw(art,GFX_VEU_CARD,a,18);(void)rh_gl_draw(&r->gl,&veil);
+        logo_or_title(r,c,art.x+12,art.y+art.h-12,art.w-24,58,a,3);
+        float y=art.y+art.h+20;
+        if(c->meta&&*c->meta){label(r,c->meta,TXT_ILHA_META,art.x,y,iw,a);y+=38;}
+        if(c->synopsis&&*c->synopsis)block(r,c->synopsis,TXT_ILHA_TEXTO,art.x,y,iw,fminf(120,fmaxf(0,info.y+info.h-pad-y)),a);
+    }
+    context_glass(r,q,RH_CTX_RADIUS,a);context_hit(r,q,-2);
     context_ink(r,c->title,TXT_ILHA_NOME,q.x+34,q.y+RH_CTX_PAD+26,q.w-68,0xf3f2ef,a);
     context_ink(r,c->meta,TXT_ILHA_APOIO,q.x+34,q.y+RH_CTX_PAD+57,q.w-68,0xf3f2ef,.62f*a);
     for(int i=0;i<n;i++){
@@ -1191,7 +1211,15 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
     pointer_tick(r,now);r->hit_count=0;
     rh_gesture_tick(&r->gesture,r->gesture_enabled,now,gesture_emit,r);
     if(r->ok_down&&!r->ok_long&&now-r->ok_since>=NV_HOLD_MS){r->ok_long=1;(void)rh_runtime_activate(r,1);}
-    char hero_id[65]={0},hero_type[65]={0};
+    char hero_id[65]={0},hero_type[65]={0},previous_id[65]={0},previous_type[65]={0},pending_id[65]={0},pending_type[65]={0};
+    if(r->active&&r->hero_previous>=0&&r->hero_previous<r->active->hero_count){
+        snprintf(previous_id,sizeof previous_id,"%s",r->active->heroes[r->hero_previous].id);
+        snprintf(previous_type,sizeof previous_type,"%s",r->active->heroes[r->hero_previous].type);
+    }
+    if(r->active&&r->hero_pending>=0&&r->hero_pending<r->active->hero_count){
+        snprintf(pending_id,sizeof pending_id,"%s",r->active->heroes[r->hero_pending].id);
+        snprintf(pending_type,sizeof pending_type,"%s",r->active->heroes[r->hero_pending].type);
+    }
     if(r->active&&r->hero>=0&&r->hero<r->active->hero_count){
         snprintf(hero_id,sizeof hero_id,"%s",r->active->heroes[r->hero].id);
         snprintf(hero_type,sizeof hero_type,"%s",r->active->heroes[r->hero].type);
@@ -1204,8 +1232,15 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
             int row=-1;for(int i=0;i<r->active->count;i++)if(!strcmp(scroll_key,r->active->rows[i].key)){row=i;break;}
             if(row<0){r->pointer_down=0;r->pointer_inertia=0;}else r->pointer_scroll=row;
         }
-        r->hero=0;r->hero_pending=r->hero_previous=-1;r->hero_slide_dir=0;
-        for(int i=0;i<r->active->hero_count;i++)if(!strcmp(hero_id,r->active->heroes[i].id)&&!strcmp(hero_type,r->active->heroes[i].type)){r->hero=i;break;}
+        r->hero=0;r->hero_pending=r->hero_previous=-1;int hero_found=0;
+        for(int i=0;i<r->active->hero_count;i++){
+            const RhServiceCard *c=&r->active->heroes[i];
+            if(*hero_id&&!strcmp(hero_id,c->id)&&!strcmp(hero_type,c->type)){r->hero=i;hero_found=1;}
+            if(*previous_id&&!strcmp(previous_id,c->id)&&!strcmp(previous_type,c->type))r->hero_previous=i;
+            if(*pending_id&&!strcmp(pending_id,c->id)&&!strcmp(pending_type,c->type))r->hero_pending=i;
+        }
+        if(!hero_found){r->hero_pending=r->hero_previous=-1;r->hero_since=0;}
+        if(r->hero_previous<0)r->hero_slide_dir=0;
         memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_year,0,sizeof r->timeline_year);
         identity(r,r->active->epoch,r->active->revision);out->epoch=r->active->epoch;out->revision=r->active->revision;
         context_rebind(r);
@@ -1213,7 +1248,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
     }
     const RhGeometry *g=&r->session.config.geometry;
     rh_gl_begin(&r->gl,w,h,g->width,g->height);
-    glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
+    glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);rh_gl_track_black_scene(&r->gl);
     rh_art_begin(r->art,now);rh_text_begin(r->text);
     (void)rh_art_pump(r->art,256u*1024u);
     if(r->active){
@@ -1340,7 +1375,12 @@ void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,flo
     if(!r->pointer_down||r->pointer_finger!=finger)return;
     if(event==RH_TOUCH_MOVE){pointer_move(r,x,y,now);return;}
     if(event!=RH_TOUCH_UP)return;
-    pointer_move(r,x,y,now);r->pointer_down=0;
+    pointer_move(r,x,y,now);
+    if(!r->pointer_moved&&!r->pointer_stopped){
+        r->hold_fade=r->pointer_long?1:rh_runtime_hold_progress(r,now);
+        r->hold_fade_since=now;
+    }
+    r->pointer_down=0;
     if(r->pointer_long)return;
     if(r->pointer_moved){
         float velocity=now-r->pointer_move_ms<90?r->pointer_velocity:0;

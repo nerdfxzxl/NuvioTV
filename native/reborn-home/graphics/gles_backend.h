@@ -1,6 +1,7 @@
 #ifndef RH_GLES_BACKEND_H
 #define RH_GLES_BACKEND_H
 #include <GLES2/gl2.h>
+#include <stdint.h>
 #include "shader_modes.h"
 typedef struct {
     GLuint program;
@@ -14,7 +15,10 @@ typedef struct {
     int glass_w,glass_h,glass_bw,glass_bh,glass_failed;
     GLuint glass_blur_program,glass_tex[4],glass_fbo[4];
     GLint glass_rect,glass_sampler,glass_offset;
-    unsigned glass_passes,glass_captures;
+    unsigned glass_passes,glass_captures,glass_reuses;
+    uint64_t scene_hash,glass_hash,texture_epoch;
+    int glass_valid,scene_tracked;
+    float glass_region[4];
     GLuint video_program;int video_failed;
     int mode,blend,width,height;
     float logical_w,logical_h;
@@ -34,6 +38,8 @@ int rh_gl_supported(GfxModo mode);
 int rh_gl_init(RhGles *g);
 void rh_gl_destroy(RhGles *g);
 void rh_gl_begin(RhGles *g,int width,int height,float logical_w,float logical_h);
+/* Opt in only immediately after a known black clear and before scene draws. */
+void rh_gl_track_black_scene(RhGles *g);
 void rh_gl_clip(RhGles *g,float x,float y,float w,float h);
 void rh_gl_unclip(void);
 /* Upload/delete outside the drawing backend invalidates the cached binding. */

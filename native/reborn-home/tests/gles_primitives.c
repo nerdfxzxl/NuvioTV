@@ -55,6 +55,12 @@ int main(void){
     GLint viewport[4];glGetIntegerv(GL_VIEWPORT,viewport);assert(viewport[2]==128&&viewport[3]==128);
     rh_gl_unclip();
     assert(glGetError()==GL_NO_ERROR);
+    for(int frame=0;frame<3;frame++){
+        rh_gl_begin(&gl,128,128,128,128);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);rh_gl_track_black_scene(&gl);
+        d=(RhGlDraw){0};d.mode=GFX_COR;d.w=d.h=128;d.color[frame==2?2:0]=1;d.color[3]=1;
+        assert(rh_gl_draw(&gl,&d));assert(rh_gl_glass(&gl,32,40,64,48,18,.20f,1,1,1));
+        assert(frame==1?gl.glass_reuses==1&&gl.glass_passes==0:gl.glass_captures==1&&gl.glass_passes==3);
+    }
     glDeleteTextures(1,&tex);rh_gl_destroy(&gl);
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
     eglDestroyContext(display,ctx);eglDestroySurface(display,surface);eglTerminate(display);

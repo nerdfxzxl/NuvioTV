@@ -20,6 +20,24 @@ static inline RhCardRect rh_ctx_rect(RhCardRect anchor,float sw,float sh,float w
     float y=anchor.y+anchor.h*.5f-h*.5f;
     return (RhCardRect){fmaxf(edge,x),fmaxf(edge,fminf(sh-edge-h,y)),w,h};
 }
+/* Legacy ctxinfo.c ctxinfo_cartao_geo_w, adapted to variable logical bounds. */
+static inline int rh_ctx_info_rect(RhCardRect anchor,float sw,float sh,RhCardRect *menu,RhCardRect *info){
+    const float edge=48.f,gap=12.f;
+    float w=fmaxf(500.f,anchor.w),h=fminf(sh-2*edge,fmaxf(anchor.h,420.f));
+    if(h<300||w+gap+menu->w>sw-2*edge)return 0;
+    float total=w+gap+menu->w,x;int dir;
+    if(anchor.x+total<=sw-edge){x=anchor.x;dir=1;}
+    else if(anchor.x+anchor.w-total>=edge){x=anchor.x+anchor.w-w;dir=-1;}
+    else{
+        dir=sw-edge-(anchor.x+anchor.w)>=anchor.x-edge;
+        float gx=dir?anchor.x:anchor.x+anchor.w-total;
+        gx=fmaxf(edge,fminf(sw-edge-total,gx));x=dir?gx:gx+menu->w+gap;
+    }
+    info->x=x;info->y=fmaxf(edge,fminf(sh-edge-h,anchor.y));info->w=w;info->h=h;
+    menu->x=dir?x+w+gap:x-gap-menu->w;
+    menu->y=fmaxf(edge,fminf(sh-edge-menu->h,info->y+(h-menu->h)*.5f));
+    return 1;
+}
 static const char *const rh_ctx_icons[10]={"d91648e473fde3e03ab89207d830adcf2daada47000000000000000000000000","4b9edf7df92529802392be48140baeff2742e910000000000000000000000000","5cb8354be8a31d5337badb6a694cccf7a7461ce0000000000000000000000000","d92df7f15abd4422b66856530b533b88e2bace9e000000000000000000000000","b7d6956b27001a240a39cd352059073f44327d78000000000000000000000000","64c83784a91abb4a4f1f721d37965a2467f78e54000000000000000000000000","a1849f849b5e7461b5656753cde43a5f08511799000000000000000000000000","2a94114a13959529abb19fd96350a5aa1f18a354000000000000000000000000","a99b2cbac6dc34ac724ef772407e68a5743e6e5d000000000000000000000000","3ad5817c3320e305ad2bf4cefca97e4552e34e95000000000000000000000000"};
 /* Legacy ctxmenu.c 1556-1714, 2095-2133 and fileiras.c size policy. */
 #define RH_EST_W 360.f
