@@ -22,9 +22,23 @@ internal class NativeHomeArtwork(
 ) {
     private val app=context.applicationContext
     private val job=SupervisorJob()
+    @Volatile private var profileArt:Pair<String,String>?=null
+    fun setProfile(url:String?):String {
+        val p=url?.takeIf { it.startsWith("https://",true)||it.startsWith("http://",true) }?.let { opaque("profile|$it") to it }
+        profileArt=p;return p?.first.orEmpty()
+    }
+    private val icons=mapOf(
+        "abb4ed88a18ebee201dfc2f2c37aeb47b99418ad000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_home.png",
+        "6e8730551d2a431e9d9574da9dd01e3b827584d2000000000000000000000000" to "file:///android_asset/reborn-home/icons/portal.png",
+        "9d8d097db1ba9f439e1a6b284b1829e865a8db82000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_library.png",
+        "b3a91a3eab6d703df6238f34dbe47cbd265799e9000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_agenda.png",
+        "800779424ed30db480fb917630f6798fcdf586fa000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_settings.png",
+        "a1a324331f2dfbfd864bb682d0445a44cbf81858000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_search.png"
+    )
+    private fun resolveUrl(e:Long,r:Long,key:String):String?=icons[key] ?: profileArt?.takeIf { it.first==key }?.second ?: resolve(e,r,key)
     fun close(){job.cancel()}
     fun decode(epoch: Long,revision: Long,key: String,limit: Int): ByteArray? {
-        val url=resolve(epoch,revision,key)?:return null
+        val url=resolveUrl(epoch,revision,key)?:return null
         if(limit !in 1..1920)return null
         return try {
             runBlocking(Dispatchers.IO + job) {
@@ -36,7 +50,7 @@ internal class NativeHomeArtwork(
                     val w=bitmap.width;val h=bitmap.height
                     if(w !in 1..limit || h !in 1..limit || w.toLong()*h>limit.toLong()*limit)return@withTimeoutOrNull null
                     val colors=IntArray(w*h);bitmap.getPixels(colors,0,w,0,0,w,h)
-                    if(resolve(epoch,revision,key)!=url)return@withTimeoutOrNull null
+                    if(resolveUrl(epoch,revision,key)!=url)return@withTimeoutOrNull null
                     ByteBuffer.allocate(8+colors.size*4).apply {
                         putInt(w);putInt(h)
                         colors.forEach { p ->

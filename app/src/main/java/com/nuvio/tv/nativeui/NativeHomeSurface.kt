@@ -96,6 +96,13 @@ internal class NativeHomeSurface(
     }
     fun top()=post { it.engine?.top() }
     fun menuMask(mask:Int)=post { it.menuMask=mask;it.engine?.menuMask(mask) }
+    private var lastProfile:NativeHomeProfile?=null
+    fun profile(info:NativeHomeProfile){
+        if(lastProfile==info)return
+        lastProfile=info;val token=art.setProfile(info.avatarUrl)
+        val color=runCatching { android.graphics.Color.parseColor(info.color) }.getOrDefault(0x1e88e5)
+        post { it.profileName=info.name;it.profileAvatar=token;it.profileColor=color;it.engine?.profile(info.name,token,color) }
+    }
     override fun surfaceCreated(holder:SurfaceHolder) {
         val s=holder.surface
         post { it.window=s;it.start() }
@@ -143,9 +150,10 @@ internal class NativeHomeSurface(
         }
         if(event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER)){
             if(event.action==KeyEvent.ACTION_DOWN){
-                if(event.repeatCount==0){armed=true;longFired=false;main.postDelayed(hold,700L)}
+                if(event.repeatCount==0){armed=true;longFired=false;val now=event.eventTime;post { it.engine?.hold(true,now) };main.postDelayed(hold,700L)}
             }else if(event.action==KeyEvent.ACTION_UP){
                 main.removeCallbacks(hold)
+                val now=event.eventTime;post { it.engine?.hold(false,now) }
                 if(armed&&!longFired&&!event.isCanceled)post { it.engine?.activate(false) }
                 armed=false;longFired=false
             }
@@ -197,6 +205,7 @@ internal class NativeHomeSurface(
         var engine:NativeHomeEngine?=null
         var config=NativeEngineConfig()
         var menuMask=63
+        var profileName="";var profileAvatar="";var profileColor=0x1e88e5
         var epoch=0L
         var pending:ByteArray?=null
         val actions=ArrayList<NativeAction>()
@@ -303,7 +312,7 @@ internal class NativeHomeSurface(
             check(buffer!=EGL14.EGL_NO_SURFACE&&EGL14.eglMakeCurrent(display,buffer,buffer,context))
             if(engine==null){
                 engine=NativeHomeEngine(config,artwork){a->if(actions.size<128)actions.add(a)}
-                applyConfig();engine!!.menuMask(menuMask)
+                applyConfig();engine!!.menuMask(menuMask);engine!!.profile(profileName,profileAvatar,profileColor)
                 if(epoch>0)check(engine!!.begin(epoch))
                 pending?.let { check(engine!!.submit(it));pending=null }
             }

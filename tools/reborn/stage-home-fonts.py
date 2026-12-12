@@ -42,3 +42,33 @@ for name, digest in FILES.items():
                 raise
             time.sleep(2)
     print(f"verified {name} {digest}")
+
+# Original Dynamic menu icons, same provenance check as fonts.
+icons = {
+    "menu_home.png": "abb4ed88a18ebee201dfc2f2c37aeb47b99418ad",
+    "portal.png": "6e8730551d2a431e9d9574da9dd01e3b827584d2",
+    "menu_library.png": "9d8d097db1ba9f439e1a6b284b1829e865a8db82",
+    "menu_agenda.png": "b3a91a3eab6d703df6238f34dbe47cbd265799e9",
+    "menu_settings.png": "800779424ed30db480fb917630f6798fcdf586fa",
+    "menu_search.png": "a1a324331f2dfbfd864bb682d0445a44cbf81858",
+}
+icon_dir = out.parent / "icons"
+icon_dir.mkdir(parents=True, exist_ok=True)
+for name, digest in icons.items():
+    dst = icon_dir / name
+    if dst.is_file() and blob(dst.read_bytes()) == digest:
+        continue
+    url = f"https://raw.githubusercontent.com/nerdfxzxl/nuvio-native-legacy/{PIN}/deploy/app/art/icones/{name}"
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                data = response.read(2_000_000)
+            if blob(data) != digest:
+                raise ValueError(f"Legacy menu icon provenance mismatch: {name}")
+            dst.write_bytes(data)
+            break
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(2)
+    print(f"verified {name} {digest}")

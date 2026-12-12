@@ -41,6 +41,10 @@ internal class NativeHomeEngine(
     fun cancelInput() = nativeCancelInput(live())
     fun top() = nativeTop(live())
     fun menuMask(mask:Int)=nativeMenuMask(live(),mask)
+    fun profile(name:String,avatar:String,color:Int)=nativeProfile(live(),name,avatar,color)
+    fun hold(down:Boolean,now:Long)=nativeHold(live(),down,now)
+    private external fun nativeProfile(handle:Long,name:String,avatar:String,color:Int)
+    private external fun nativeHold(handle:Long,down:Boolean,now:Long)
     private external fun nativeMenuMask(handle:Long,mask:Int)
     fun videoFrame(token:String?,texture:Int,matrix:FloatArray?,aspect:Float,ready:Boolean)=nativeVideoFrame(live(),token,texture,matrix,aspect,ready)
     fun request(kind: NativeActionKind, row: Int, col: Int) =

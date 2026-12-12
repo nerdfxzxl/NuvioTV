@@ -249,6 +249,7 @@ val LocalContentFocusRequester = compositionLocalOf { FocusRequester.Default }
 internal val LocalOpenHomeSidebar = compositionLocalOf<() -> Unit> { {} }
 internal val LocalNativeHomeNavigate=compositionLocalOf<(Int)->Unit>{ {} }
 internal val LocalNativeHomeMenuMask=compositionLocalOf { 63 }
+internal val LocalNativeHomeProfile=compositionLocalOf { com.nuvio.tv.nativeui.NativeHomeProfile() }
 private fun nativeHomeRoutes()=listOf(Screen.Home.route,Screen.Discover.route,Screen.Library.route,Screen.Calendar.route,Screen.Settings.route,Screen.Search.route)
 private fun nativeHomeMask(items:List<DrawerItem>,profile:Boolean):Int {
     val mask=nativeHomeRoutes().foldIndexed(0){ i,m,route->if(items.any{it.route==route})m or (1 shl i) else m }
@@ -1897,6 +1898,7 @@ private fun LegacySidebarScaffold(
                 },
                 LocalRootContentInset provides (if (currentRoute == Screen.Home.route) 0.dp else rootContentInset),
                 LocalNativeHomeMenuMask provides nativeHomeMask(drawerItems,showProfileSelector),
+                LocalNativeHomeProfile provides com.nuvio.tv.nativeui.NativeHomeProfile(activeProfileName,activeProfileColorHex,activeProfileAvatarImageUrl),
                 LocalNativeHomeNavigate provides { index ->
                     if(index==6){if(showProfileSelector)onSwitchProfile()}
                     else nativeHomeRoutes().getOrNull(index)?.takeIf { route -> drawerItems.any { it.route==route } }?.let { route ->
@@ -2316,6 +2318,7 @@ private fun ModernSidebarScaffold(
                     }
                 },
                 LocalNativeHomeMenuMask provides nativeHomeMask(drawerItems,showProfileSelector),
+                LocalNativeHomeProfile provides com.nuvio.tv.nativeui.NativeHomeProfile(activeProfileName,activeProfileColorHex,activeProfileAvatarImageUrl),
                 LocalNativeHomeNavigate provides { index ->
                     if(index==6){if(showProfileSelector)onSwitchProfile()}
                     else nativeHomeRoutes().getOrNull(index)?.takeIf { route -> drawerItems.any { it.route==route } }?.let { route ->

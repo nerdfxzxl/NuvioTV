@@ -26,7 +26,7 @@ for abi in "${@:-armeabi-v7a}"; do
   test -s "$b/libreborn_home.so"
   nm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
   "$nm" -D --defined-only "$b/libreborn_home.so" > "$b/exports.txt"
-  for method in Create Configure Attach Detach Destroy Begin Submit Frame Key Activate Request Touch CancelInput Top VideoFrame MenuMask; do
+  for method in Create Configure Attach Detach Destroy Begin Submit Frame Key Activate Request Touch CancelInput Top VideoFrame MenuMask Profile Hold; do
     grep -q "Java_com_nuvio_tv_nativeui_NativeHomeEngine_native$method$" "$b/exports.txt"
   done
   mkdir -p "$out/$abi"

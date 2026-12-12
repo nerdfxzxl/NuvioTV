@@ -1,6 +1,7 @@
 #include "runtime/runtime.h"
 #include "gesture.h"
 #include "runtime/special_geometry.h"
+#include "runtime/sidebar_legacy.h"
 #include <math.h>
 #include <EGL/egl.h>
 #include <SDL.h>
@@ -31,6 +32,8 @@ int main(int argc,char **argv){
     assert(fabsf(rank.y-(400-162.5f*.8f))<.01f);
     RhCardRect ficha=rh_ficha_island((RhCardRect){200,100,540,300});
     assert(ficha.x==422&&ficha.y==112&&ficha.w==318&&ficha.h==276);
+    float ys[7];assert(rh_tv_layout(63,ys)==608.f&&ys[0]==120&&ys[5]==199&&ys[4]==515);
+    assert(rh_tv_move(63,0,1)==5&&rh_tv_move(63,5,1)==1&&rh_tv_move(63,0,-1)==0);
     assert(argc==2);
     FILE *f=fopen(argv[1],"rb");assert(f&&!fseek(f,0,SEEK_END));
     long n=ftell(f);assert(n>0&&n<RH_WIRE_MAX);rewind(f);
@@ -56,8 +59,12 @@ int main(int argc,char **argv){
     }
     assert(green&&atomic_load(&decoded)>0&&frame.draws>0&&frame.revision==0);
     int before=actions;
+    rh_runtime_host_hold(r,1,1000);assert(fabsf(rh_runtime_hold_progress(r,1350)-.5f)<.01f);
+    rh_runtime_host_hold(r,0,1350);assert(rh_runtime_hold_progress(r,1530)==0);
     assert(rh_runtime_key(r,RH_NAV_UP,1,0,0)==RH_HOME_MOVED);
-    assert(rh_runtime_key(r,RH_NAV_RIGHT,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_LEFT,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==101);
     before=actions;
     assert(rh_runtime_activate(r,0)&&actions==before+1&&last.kind==RH_ACTION_HERO&&last.epoch==7&&last.revision==1);

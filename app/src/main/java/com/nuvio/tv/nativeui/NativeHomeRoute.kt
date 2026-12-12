@@ -25,6 +25,7 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.LocalContentFocusRequester
 import com.nuvio.tv.LocalNativeHomeNavigate
 import com.nuvio.tv.LocalNativeHomeMenuMask
+import com.nuvio.tv.LocalNativeHomeProfile
 import com.nuvio.tv.LocalSidebarExpanded
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.components.NuvioDialog
@@ -62,6 +63,7 @@ internal fun NativeHomeRoute(
         val sidebar=LocalSidebarExpanded.current
         val nativeNavigate=LocalNativeHomeNavigate.current
         val menuMask=LocalNativeHomeMenuMask.current
+        val profileInfo=LocalNativeHomeProfile.current
         val contentFocus=LocalContentFocusRequester.current
         val scope=rememberCoroutineScope()
         val service=remember(viewModel,profile){NativeHomeService(viewModel)}
@@ -138,7 +140,7 @@ internal fun NativeHomeRoute(
                 expand=uiState.focusedPosterBackdropExpandEnabled,instant=instantFocus,
                 focusBorder=true)
         }
-        SideEffect { surface.configure(configuration);surface.menuMask(menuMask) }
+        SideEffect { surface.configure(configuration);surface.menuMask(menuMask);surface.profile(profileInfo) }
         DisposableEffect(owner,surface){
             fun sync(){resumed=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED);surface.setForeground(resumed)}
             val observer=LifecycleEventObserver { _,_->sync() }
