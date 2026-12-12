@@ -6,12 +6,15 @@ typedef struct {
     GLuint program;
     GLint rect,screen,sub,rotation,margin,height,aspect,tex,tex_aspect,color,focus,par,radius,
         border,reflex,cover,dither,light,background,veil,weight;
-    GLint glass_v0,glass_v1,glass_uv,glass_top,glass_bottom,glass_rim,glass_rim_light,glass_edge,glass_direction,glass_spec,glass_density,glass_sample,glass_noise,glass_noise_scale,glass_capture;
+    GLint glass_v0,glass_v1,glass_uv,glass_top,glass_bottom,glass_rim,glass_rim_light,glass_edge,glass_direction,glass_spec,glass_density,glass_sample,glass_noise,glass_noise_scale;
 } RhGlProgram;
 typedef struct {
     RhGlProgram modes[GFX_NMODOS];
     GLuint vertex,vbo,texture,glass_scene,glass_noise;
-    int glass_w,glass_h;
+    int glass_w,glass_h,glass_bw,glass_bh,glass_failed;
+    GLuint glass_blur_program,glass_tex[4],glass_fbo[4];
+    GLint glass_rect,glass_sampler,glass_offset;
+    unsigned glass_passes,glass_captures;
     GLuint video_program;int video_failed;
     int mode,blend,width,height;
     float logical_w,logical_h;
@@ -22,7 +25,7 @@ typedef struct {
     GLuint texture;
     float x,y,w,h,radius,texture_aspect,color[4],focus,par[2],border,reflex,cover,dither,light,background[3];
     int opaque;
-    int glass_bar;float glass_tint,glass_capture[4];
+    int glass_bar;float glass_tint;
 } RhGlDraw;
 /* Current context owned by the caller. Destroy before context teardown.
  * This primitive backend supports the modes listed by rh_gl_supported;

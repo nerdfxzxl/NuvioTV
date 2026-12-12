@@ -48,6 +48,12 @@ int main(void){
     assert(rh_gl_draw(&gl,&d));
     assert(rh_gl_glass(&gl,32,40,64,48,18,.20f,1,1,1));
     pixel(64,64,p);assert(p[0]>15&&p[2]>15&&p[3]>245);
+    assert(gl.glass_passes==3&&gl.glass_captures==1);
+    GLuint scratch=gl.glass_scene;
+    rh_gl_clip(&gl,32,40,64,48);assert(rh_gl_glass(&gl,32,40,64,48,18,.20f,1,1,1));
+    assert(glIsEnabled(GL_SCISSOR_TEST)&&gl.glass_scene==scratch&&gl.glass_passes==6);
+    GLint viewport[4];glGetIntegerv(GL_VIEWPORT,viewport);assert(viewport[2]==128&&viewport[3]==128);
+    rh_gl_unclip();
     assert(glGetError()==GL_NO_ERROR);
     glDeleteTextures(1,&tex);rh_gl_destroy(&gl);
     eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);

@@ -28,44 +28,9 @@ int rh_gl_supported(GfxModo m){
     default:return 0;
     }
 }
-/* The pinned glass shader expects a full-screen preblurred texture. On GLES2
- * Android, capture a bounded rectangle instead and remap its screen UVs.
- * The separable-equivalent 3x3 weighted filter runs only inside the glass
- * panel; no full-screen framebuffer allocation, CPU readback or extra FBO. */
-static int glass_source(char *src,size_t cap){
-    static const char *needle="texture2D(uTex,";
-    static const char *replacement="rh_glass_sample(";
-    static const char *helper=
-        "uniform highp vec4 uCapture;\n"
-        "vec4 rh_glass_sample(highp vec2 uv){\n"
-        "  highp vec2 p=(uv-uCapture.xy)/uCapture.zw;\n"
-        "  highp vec2 st=vec2(uUvPx.x,-uUvPx.y)*12.0/uCapture.zw;\n"
-        "  vec4 c=texture2D(uTex,p)*0.25;\n"
-        "  c+=(texture2D(uTex,p+vec2(st.x,0.0))+texture2D(uTex,p-vec2(st.x,0.0))+texture2D(uTex,p+vec2(0.0,st.y))+texture2D(uTex,p-vec2(0.0,st.y)))*0.125;\n"
-        "  c+=(texture2D(uTex,p+st)+texture2D(uTex,p-st)+texture2D(uTex,p+vec2(st.x,-st.y))+texture2D(uTex,p+vec2(-st.x,st.y)))*0.0625;\n"
-        "  return c;\n"
-        "}\n";
-    char *main=strstr(src,"void main(){");if(!main)return 0;
-    char *tmp=malloc(cap);if(!tmp)return 0;
-    size_t prefix=(size_t)(main-src),hl=strlen(helper),used=prefix+hl;
-    if(used>=cap){free(tmp);return 0;}
-    memcpy(tmp,src,prefix);memcpy(tmp+prefix,helper,hl);
-    const char *p=main;size_t nl=strlen(needle),rl=strlen(replacement);
-    while(*p){
-        if(!strncmp(p,needle,nl)){
-            if(used+rl>=cap){free(tmp);return 0;}
-            memcpy(tmp+used,replacement,rl);used+=rl;p+=nl;
-        }else{
-            if(used+1>=cap){free(tmp);return 0;}
-            tmp[used++]=*p++;
-        }
-    }
-    tmp[used]=0;memcpy(src,tmp,used+1);free(tmp);return 1;
-}
 static int prepare(RhGles *g,GfxModo m){
     RhGlProgram *p=&g->modes[m];if(p->program)return 1;
     char src[26000];if(!rh_fragment_source(m,src,sizeof src))return 0;
-    if(m==GFX_VIDRO&&!glass_source(src,sizeof src))return 0;
     GLuint fs=compile(GL_FRAGMENT_SHADER,src);if(!fs)return 0;
     GLuint prog=glCreateProgram();if(!prog){glDeleteShader(fs);return 0;}
     glAttachShader(prog,g->vertex);glAttachShader(prog,fs);
@@ -86,7 +51,7 @@ static int prepare(RhGles *g,GfxModo m){
         U(glass_top,"uScrT");U(glass_bottom,"uScrB");U(glass_rim,"uAro");
         U(glass_rim_light,"uAroLuz");U(glass_edge,"uLuzBorda");U(glass_direction,"uLuzDir");
         U(glass_spec,"uEspec");U(glass_density,"uDens");U(glass_sample,"uAmostra");
-        U(glass_noise,"uRuido");U(glass_noise_scale,"uRuidoEsc");U(glass_capture,"uCapture");
+        U(glass_noise,"uRuido");U(glass_noise_scale,"uRuidoEsc");
     }
 #undef U
     return 1;
@@ -106,6 +71,8 @@ void rh_gl_destroy(RhGles *g){
     if(g->vbo)glDeleteBuffers(1,&g->vbo);
     if(g->video_program)glDeleteProgram(g->video_program);
     if(g->glass_scene)glDeleteTextures(1,&g->glass_scene);
+    glDeleteTextures(4,g->glass_tex);glDeleteFramebuffers(4,g->glass_fbo);
+    if(g->glass_blur_program)glDeleteProgram(g->glass_blur_program);
     if(g->glass_noise)glDeleteTextures(1,&g->glass_noise);
     if(g->vertex)glDeleteShader(g->vertex);
     memset(g,0,sizeof *g);
@@ -113,6 +80,7 @@ void rh_gl_destroy(RhGles *g){
 void rh_gl_begin(RhGles *g,int w,int h,float lw,float lh){
     g->width=w;g->height=h;g->logical_w=lw;g->logical_h=lh;
     g->mode=-1;g->texture=0;g->blend=1;g->draws=g->program_changes=g->texture_binds=0;
+    g->glass_passes=g->glass_captures=0;
     glViewport(0,0,w,h);glDisable(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
     glBindBuffer(GL_ARRAY_BUFFER,g->vbo);glEnableVertexAttribArray(0);
     glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,0,(const void *)0);
@@ -131,17 +99,22 @@ void rh_gl_clip(RhGles *g,float x,float y,float w,float h){
 }
 void rh_gl_unclip(void){glDisable(GL_SCISSOR_TEST);}
 void rh_gl_forget_texture(RhGles *g){if(g)g->texture=~(GLuint)0;}
+/* Pinned Legacy gfx.c vidHash32/vidRuidoPreparar. */
+#define RH_VID_NOISE_N 256
+static unsigned glass_hash32(unsigned x){
+    x^=x>>16;x*=0x7FEB352Du;x^=x>>15;x*=0x846CA68Bu;x^=x>>16;return x;
+}
 static int glass_noise(RhGles *g){
     if(g->glass_noise)return 1;
-    unsigned char tile[16*16*4];unsigned rng=0x8957e9u;
-    for(int i=0;i<16*16;i++){
-        rng=rng*1664525u+1013904223u;unsigned a=rng>>24;
-        rng=rng*1664525u+1013904223u;unsigned b=rng>>24;
-        unsigned char v=(unsigned char)((a+b)/2);
-        tile[4*i]=tile[4*i+1]=tile[4*i+2]=v;tile[4*i+3]=255;
+    unsigned char *tile=malloc(RH_VID_NOISE_N*RH_VID_NOISE_N*4);
+    if(!tile)return 0;
+    for(unsigned i=0;i<RH_VID_NOISE_N*RH_VID_NOISE_N;i++){
+        unsigned a=glass_hash32(i^0x9E3779B9u)>>24,b=glass_hash32(i^0x85EBCA6Bu)>>24;
+        tile[4*i]=tile[4*i+1]=tile[4*i+2]=(unsigned char)((a+b+1)/2);tile[4*i+3]=255;
     }
     glGenTextures(1,&g->glass_noise);glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,g->glass_noise);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,16,16,0,GL_RGBA,GL_UNSIGNED_BYTE,tile);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,RH_VID_NOISE_N,RH_VID_NOISE_N,0,GL_RGBA,GL_UNSIGNED_BYTE,tile);
+    free(tile);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
@@ -152,23 +125,29 @@ static int glass_noise(RhGles *g){
 static void glass_uniforms(RhGles *g,RhGlProgram *p,const RhGlDraw *d,float radius){
     float sx=g->width/g->logical_w,sy=g->height/g->logical_h;
     float hw=d->w*sx*.5f,hh=d->h*sy*.5f,rp=fminf(fminf(hw,hh),radius*d->h*sy);
-    int bar=d->glass_bar,source=d->texture!=0&&d->glass_capture[2]>0&&d->glass_capture[3]>0;
+    int bar=d->glass_bar,source=d->texture!=0;
     float bevel=fmaxf(1,fminf(hh,(bar?12.f:28.f)*sy));
     glUniform4f(p->glass_v0,hw,hh,rp,bevel);
     glUniform4f(p->glass_v1,(bar?24.f:38.f)*sy,bar?.6f:0,fmaxf(sy,1),source?1:0);
     glUniform2f(p->glass_uv,1.f/g->width,-1.f/g->height);
     float tint=fmaxf(0,fminf(1,d->glass_tint));
-    glUniform4f(p->glass_top,.071f,.078f,.094f,.90f*tint);
-    glUniform4f(p->glass_bottom,.071f,.078f,.094f,fminf(1,1.06f*tint));
-    glUniform4f(p->glass_rim,1,1,1,bar?.12f:.20f);
-    glUniform4f(p->glass_rim_light,1,1,1,.25f);
+    if(bar){
+        glUniform4f(p->glass_top,.071f,.078f,.094f,.90f*tint);
+        glUniform4f(p->glass_bottom,.071f,.078f,.094f,fminf(1,1.06f*tint));
+    }else{
+        /* Legacy neutral panel, independent of poster palette. */
+        const float c=.075f;
+        glUniform4f(p->glass_top,c,c,c,source?.85f*tint:tint);
+        glUniform4f(p->glass_bottom,c,c,c,tint);
+    }
+    glUniform4f(p->glass_rim,1,1,1,.14f);
+    glUniform4f(p->glass_rim_light,1,1,1,.28f);
     glUniform4f(p->glass_edge,1,1,1,.14f);
     glUniform3f(p->glass_direction,-.35f,-.94f,0);
     glUniform4f(p->glass_spec,-.7071f,-.7071f,3,bar?0:.80f);
-    glUniform4f(p->glass_density,.18f,.80f,.90f,source?1:0);
+    glUniform4f(p->glass_density,.125f,.72f,.82f,1.f);
     glUniform4f(p->glass_sample,(d->x+d->w*.5f)/g->logical_w,1-(d->y+d->h*.5f)/g->logical_h,d->w*.25f/g->logical_w,d->h*.25f/g->logical_h);
-    glUniform4f(p->glass_capture,d->glass_capture[0],d->glass_capture[1],source?d->glass_capture[2]:1,source?d->glass_capture[3]:1);
-    glUniform1i(p->glass_noise,3);glUniform2f(p->glass_noise_scale,g->width/16.f,g->height/16.f);
+    glUniform1i(p->glass_noise,3);glUniform2f(p->glass_noise_scale,g->width/(float)RH_VID_NOISE_N,g->height/(float)RH_VID_NOISE_N);
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,g->glass_noise);glActiveTexture(GL_TEXTURE0);
 }
 int rh_gl_draw(RhGles *g,const RhGlDraw *d){
@@ -202,29 +181,118 @@ int rh_gl_draw(RhGles *g,const RhGlDraw *d){
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);g->draws++;return 1;
 }
 
-int rh_gl_glass(RhGles *g,float x,float y,float w,float h,float radius,float tint,float alpha,int bar,int frost){
-    if(!g||w<=0||h<=0||alpha<=.001f||g->width<=0||g->height<=0)return 0;
-    RhGlDraw d={0};d.mode=GFX_VIDRO;d.x=x;d.y=y;d.w=w;d.h=h;d.radius=radius;d.color[3]=alpha;d.glass_bar=bar;d.glass_tint=tint;
-    float sx=g->width/g->logical_w,sy=g->height/g->logical_h;
-    /* Capture in GL bottom-left coordinates. Padding covers the lens push and
-     * blur sample radius; clamp to the actual current framebuffer. */
-    int l=(int)fmaxf(0,floorf(x*sx-64)),rr=(int)fminf(g->width,ceilf((x+w)*sx+64));
-    int b=(int)fmaxf(0,floorf(g->height-(y+h)*sy-64)),tt=(int)fminf(g->height,ceilf(g->height-y*sy+64));
-    int cw=rr-l,ch=tt-b;
-    if(frost&&cw>0&&ch>0&&cw<=2048&&ch<=2048){
-        if(!g->glass_scene)glGenTextures(1,&g->glass_scene);
-        if(g->glass_scene){
-            glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,g->glass_scene);rh_gl_forget_texture(g);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-            if(g->glass_w!=cw||g->glass_h!=ch){glCopyTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,l,b,cw,ch,0);g->glass_w=cw;g->glass_h=ch;}
-            else glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,l,b,cw,ch);
-            if(glGetError()==GL_NO_ERROR){
-                d.texture=g->glass_scene;d.glass_capture[0]=l/(float)g->width;d.glass_capture[1]=b/(float)g->height;
-                d.glass_capture[2]=cw/(float)g->width;d.glass_capture[3]=ch/(float)g->height;
-            }else g->glass_w=g->glass_h=0;
+/* Legacy gfx.c VID_VS, VID_FS, vidAlvo, vidCapturar:
+ * actual screen-region capture, capped half-resolution target, box
+ * reduction and two quarter-resolution Kawase passes (.35/.75).
+ * Full-screen UVs keep GFX_VIDRO unchanged. Android owns the EGL target;
+ * preserve framebuffer, viewport, scissor and blend across the passes.
+ * Retain scratch allocations until surface resize/context destruction. */
+static const char *RH_VID_VS=
+    "attribute vec2 aPos;uniform highp vec4 uR;varying highp vec2 vC;"
+    "void main(){vC=mix(uR.xy,uR.zw,aPos);gl_Position=vec4(vC*2.0-1.0,0.0,1.0);}";
+static const char *RH_VID_FS=
+    "precision mediump float;varying highp vec2 vC;uniform sampler2D uT;uniform highp vec2 uO;"
+    "void main(){vec4 c=texture2D(uT,vC+vec2(uO.x,uO.y));"
+    "c+=texture2D(uT,vC+vec2(-uO.x,uO.y));"
+    "c+=texture2D(uT,vC+vec2(uO.x,-uO.y));"
+    "c+=texture2D(uT,vC+vec2(-uO.x,-uO.y));gl_FragColor=c*.25;}";
+static GLuint glass_tex(int w,int h,GLenum fmt){
+    GLuint t=0;glGenTextures(1,&t);glBindTexture(GL_TEXTURE_2D,t);
+    glTexImage2D(GL_TEXTURE_2D,0,fmt,w,h,0,fmt,GL_UNSIGNED_BYTE,NULL);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    return t;
+}
+static int glass_target(GLuint *t,GLuint *f,int w,int h){
+    const GLenum formats[]={GL_RGB,GL_RGBA};
+    for(int i=0;i<2;i++){
+        *t=glass_tex(w,h,formats[i]);glGenFramebuffers(1,f);glBindFramebuffer(GL_FRAMEBUFFER,*f);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,*t,0);
+        if(*t&&*f&&glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&glGetError()==GL_NO_ERROR)return 1;
+        glDeleteFramebuffers(1,f);glDeleteTextures(1,t);*f=*t=0;
+        while(glGetError()!=GL_NO_ERROR){}
+    }
+    return 0;
+}
+static void glass_release_targets(RhGles *g){
+    glDeleteTextures(1,&g->glass_scene);g->glass_scene=0;
+    glDeleteTextures(4,g->glass_tex);glDeleteFramebuffers(4,g->glass_fbo);
+    memset(g->glass_tex,0,sizeof g->glass_tex);memset(g->glass_fbo,0,sizeof g->glass_fbo);
+}
+static int glass_prepare(RhGles *g){
+    if(g->glass_w!=g->width||g->glass_h!=g->height){
+        glass_release_targets(g);g->glass_failed=0;g->glass_w=g->width;g->glass_h=g->height;
+    }
+    if(g->glass_failed)return 0;
+    if(g->glass_scene)return 1;
+    if(!g->glass_blur_program){
+        GLuint v=compile(GL_VERTEX_SHADER,RH_VID_VS),f=compile(GL_FRAGMENT_SHADER,RH_VID_FS);
+        if(!v||!f){if(v)glDeleteShader(v);if(f)glDeleteShader(f);g->glass_failed=1;return 0;}
+        GLuint prog=glCreateProgram();glAttachShader(prog,v);glAttachShader(prog,f);glBindAttribLocation(prog,0,"aPos");glLinkProgram(prog);
+        GLint ok=0;glGetProgramiv(prog,GL_LINK_STATUS,&ok);glDeleteShader(v);glDeleteShader(f);
+        if(!ok){glDeleteProgram(prog);g->glass_failed=1;return 0;}
+        g->glass_blur_program=prog;g->glass_rect=glGetUniformLocation(prog,"uR");
+        g->glass_sampler=glGetUniformLocation(prog,"uT");g->glass_offset=glGetUniformLocation(prog,"uO");
+    }
+    GLint max=0;glGetIntegerv(GL_MAX_TEXTURE_SIZE,&max);
+    if(g->width>max||g->height>max){g->glass_failed=1;return 0;}
+    g->glass_bw=(int)fminf(960,fmaxf(2,g->width/2));g->glass_bh=(int)fminf(540,fmaxf(2,g->height/2));
+    g->glass_scene=glass_tex(g->width,g->height,GL_RGB);
+    int ok=g->glass_scene!=0&&glGetError()==GL_NO_ERROR;
+    for(int i=0;i<4&&ok;i++)ok=glass_target(&g->glass_tex[i],&g->glass_fbo[i],
+        i==0?g->glass_bw:g->glass_bw/2,i==0?g->glass_bh:g->glass_bh/2);
+    if(!ok){glass_release_targets(g);g->glass_failed=1;return 0;}
+    return 1;
+}
+static void glass_pass(RhGles *g,GLuint src,int dst,int w,int h,const float uv[4],float ox,float oy){
+    glBindFramebuffer(GL_FRAMEBUFFER,g->glass_fbo[dst]);glViewport(0,0,w,h);
+    glUniform4fv(g->glass_rect,1,uv);glUniform2f(g->glass_offset,ox,oy);
+    glBindTexture(GL_TEXTURE_2D,src);glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+    g->glass_passes++;
+}
+static GLuint glass_capture(RhGles *g,float x,float y,float w,float h){
+    GLint fbo=0,vp[4];glGetIntegerv(GL_FRAMEBUFFER_BINDING,&fbo);glGetIntegerv(GL_VIEWPORT,vp);
+    GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST),blend=glIsEnabled(GL_BLEND);
+    glActiveTexture(GL_TEXTURE0);GLuint result=0;
+    if(glass_prepare(g)){
+        int qw=g->glass_bw/2,qh=g->glass_bh/2;
+        /* VID_ALCANCE=68 logical units and 4 extra quarter-texels. */
+        float uv[4]={fmaxf(0,(x-68)/g->logical_w-4.f/qw),
+            fmaxf(0,1-(y+h+68)/g->logical_h-4.f/qh),
+            fminf(1,(x+w+68)/g->logical_w+4.f/qw),
+            fminf(1,1-(y-68)/g->logical_h+4.f/qh)};
+        int l=(int)floorf(uv[0]*g->width),b=(int)floorf(uv[1]*g->height);
+        int rr=(int)ceilf(uv[2]*g->width),tt=(int)ceilf(uv[3]*g->height);
+        if(rr>l&&tt>b){
+            glBindFramebuffer(GL_FRAMEBUFFER,(GLuint)fbo);glBindTexture(GL_TEXTURE_2D,g->glass_scene);
+            glCopyTexSubImage2D(GL_TEXTURE_2D,0,l,b,l,b,rr-l,tt-b);
+            glDisable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glUseProgram(g->glass_blur_program);glUniform1i(g->glass_sampler,0);
+            if(g->width>2*g->glass_bw||g->height>2*g->glass_bh){
+                float ox=fmaxf(0,g->width/(float)g->glass_bw*.5f-1),oy=fmaxf(0,g->height/(float)g->glass_bh*.5f-1);
+                glass_pass(g,g->glass_scene,0,g->glass_bw,g->glass_bh,uv,ox/g->width,oy/g->height);
+                glass_pass(g,g->glass_tex[0],1,qw,qh,uv,0,0);
+            }else{
+                float ox=fmaxf(0,g->width/(float)qw*.5f-1),oy=fmaxf(0,g->height/(float)qh*.5f-1);
+                glass_pass(g,g->glass_scene,1,qw,qh,uv,ox/g->width,oy/g->height);
+            }
+            glass_pass(g,g->glass_tex[1],2,qw,qh,uv,.35f/qw,.35f/qh);
+            glass_pass(g,g->glass_tex[2],3,qw,qh,uv,.75f/qw,.75f/qh);
+            if(glGetError()==GL_NO_ERROR){result=g->glass_tex[3];g->glass_captures++;}
         }
     }
+    glBindFramebuffer(GL_FRAMEBUFFER,(GLuint)fbo);glViewport(vp[0],vp[1],vp[2],vp[3]);
+    if(scissor)glEnable(GL_SCISSOR_TEST);else glDisable(GL_SCISSOR_TEST);
+    if(blend)glEnable(GL_BLEND);else glDisable(GL_BLEND);
+    g->mode=-1;g->blend=blend;rh_gl_forget_texture(g);
+    return result;
+}
+int rh_gl_glass(RhGles *g,float x,float y,float w,float h,float radius,float tint,float alpha,int bar,int frost){
+    if(!g||w<=0||h<=0||alpha<=.001f||g->width<=0||g->height<=0)return 0;
+    if(x>=g->logical_w||y>=g->logical_h||x+w<=0||y+h<=0)return 1;
+    RhGlDraw d={0};d.mode=GFX_VIDRO;d.x=x;d.y=y;d.w=w;d.h=h;d.radius=radius;d.color[3]=alpha;d.glass_bar=bar;d.glass_tint=tint;
+    if(frost)d.texture=glass_capture(g,x,y,w,h);
     return rh_gl_draw(g,&d);
 }
 
