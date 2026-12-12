@@ -98,8 +98,8 @@ internal class NativeSnapshot<T,R>(
     }
     fun resolve(a: NativeAction): NativeResolved<T,R>? {
         if (a.epoch != epoch || a.revision != revision) return null
-        if (a.kind == NativeActionKind.HERO || (a.kind==NativeActionKind.FOCUS && a.row==-1))
-            return if (a.row == -1) heroes.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
+        if(a.row==-1)return if(a.kind in listOf(NativeActionKind.HERO,NativeActionKind.FOCUS,NativeActionKind.TITLE_LIBRARY,NativeActionKind.TITLE_WATCHED,NativeActionKind.TITLE_REFRESH))heroes.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
+        if(a.kind==NativeActionKind.HERO)return null
         if(a.row == -2) return if(a.kind == NativeActionKind.FOLDER) streaming.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
         val row = rows.getOrNull(a.row) ?: return null
         return when (a.kind) {

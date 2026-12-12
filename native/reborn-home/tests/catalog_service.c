@@ -29,6 +29,10 @@ int main(int argc,char **argv){
     assert(rh_catalog_action(active,RH_ACTION_SEE_ALL,1,5,&a));
     assert(!rh_catalog_action(active,RH_ACTION_OPEN,1,5,&a));
     assert(rh_catalog_action(active,RH_ACTION_HERO,-1,0,&a));
+    assert(rh_catalog_action(active,RH_ACTION_TITLE_LIBRARY,-1,0,&a));
+    assert(rh_catalog_action(active,RH_ACTION_TITLE_WATCHED,-1,0,&a));
+    assert(!rh_catalog_action(active,RH_ACTION_TITLE_REFRESH,-1,1,&a));
+    assert(!rh_catalog_action(active,RH_ACTION_STYLE_APPLY,-1,0,&a));
     assert(active->streaming_count==1&&rh_catalog_action(active,RH_ACTION_FOLDER,-2,0,&a));
     assert(!rh_catalog_action(active,RH_ACTION_FOLDER,-2,1,&a));
     assert(!rh_catalog_action(active,RH_ACTION_OPEN,-2,0,&a));

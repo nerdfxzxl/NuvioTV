@@ -104,3 +104,6 @@ The artwork format is selected using the original row type and the expansion pre
 
 ## P1/P2: parent viewport clipping
 The native draw backend now supports nested clip rectangles; text within sidebar/control center and the row viewport intersects the parent clip and restores it rather than disabling scissor after each label. Apply Legacy's Dynamic/portrait/Stage viewport top rule and reject clipped card areas as touch targets. Offscreen GLES test verifies clip intersection and parent restoration. Physical acceptance pending.
+
+## P1/P2: hero context actions
+Long OK on the hero now opens the same native context island with title-only actions (details, library and watched) and no row-style inspector. Hero actions have the same epoch/revision and bounds checks as catalogue actions; stable hero identity is rebound across snapshots. Automatic carousel changes pause while a context/menu/clock is focused. Backdrop decode has a portrait fallback. Kotlin/C regression tests verify title actions and reject style operations on hero items.

@@ -551,6 +551,7 @@ static void select_hero(RhRuntime *r,int direction,uint32_t now,int manual){
 static void hero_art(RhRuntime *r,const RhServiceCard *c,RhCardRect q,float alpha,float text_h){
     if(alpha<=.001f)return;
     RhArtTexture t=rh_art_request(r->art,first(c->backdrop,c->poster),1,4);
+    if(!t.tex&&c->poster&&*c->poster&&strcmp(first(c->backdrop,c->poster),c->poster))t=rh_art_request(r->art,c->poster,0,3);
     if(!t.tex)return;
     RhGlDraw d=draw(q,GFX_VITRINE,alpha,0);d.texture=t.tex;d.texture_aspect=t.w/(float)t.h;
     d.focus=.92f;d.par[0]=.28f;d.par[1]=1;d.color[0]=.38f*text_h/q.h;
@@ -629,8 +630,8 @@ static void hero(RhRuntime *r,uint32_t now){
     RhHomeSession *h=&r->session.home;const RhGeometry *g=&r->session.config.geometry;
     if(r->hero>=r->active->hero_count)r->hero=0;
     if(!r->hero_since)r->hero_since=now;
-    if(h->hero_focus&&r->hero_pending<0&&!video_matches(r,&r->active->heroes[r->hero])&&now-r->hero_since>=NV_HERO_INTERVALO_MS)select_hero(r,1,now,0);
-    if(r->hero_pending>=0){
+    if(h->hero_focus&&!r->ctx_open&&!r->menu_open&&!r->clock_focus&&r->hero_pending<0&&!video_matches(r,&r->active->heroes[r->hero])&&now-r->hero_since>=NV_HERO_INTERVALO_MS)select_hero(r,1,now,0);
+    if(r->hero_pending>=0&&!r->ctx_open&&!r->menu_open&&!r->clock_focus){
         const RhServiceCard *p=&r->active->heroes[r->hero_pending];
         const char *key=first(p->backdrop,p->poster);
         RhArtTexture t=rh_art_request(r->art,key,1,4);
@@ -862,10 +863,16 @@ static void menu_draw(RhRuntime *r){
  * stable card identity across catalog publication; Android owns actual actions. */
 enum {CTX_DETAILS,CTX_TITLE_OPTIONS,CTX_ROW_STYLE,CTX_RESUME,CTX_RESTART,CTX_STREAM,CTX_WATCHED,CTX_INSTANT,CTX_TITLE_HISTORY};
 static int context_valid(RhRuntime *r){
-    return r->active&&r->ctx_row>=0&&r->ctx_row<r->active->count&&r->ctx_col>=0&&r->ctx_col<r->active->rows[r->ctx_row].count;
+    if(!r->active||r->ctx_col<0)return 0;
+    if(r->ctx_row==-1)return r->ctx_col<r->active->hero_count;
+    return r->ctx_row>=0&&r->ctx_row<r->active->count&&r->ctx_col<r->active->rows[r->ctx_row].count;
+}
+static const RhServiceCard *context_card(RhRuntime *r){
+    if(!context_valid(r))return NULL;
+    return r->ctx_row==-1?&r->active->heroes[r->ctx_col]:&r->active->rows[r->ctx_row].cards[r->ctx_col];
 }
 static void context_anchor(RhRuntime *r){
-    if(!context_valid(r))return;
+    if(!context_valid(r)||r->ctx_row==-1)return;
     for(int i=r->hit_count-1;i>=0;i--)if(r->hits[i].row==r->ctx_row&&r->hits[i].col==r->ctx_col){
         r->ctx_anchor=r->hits[i].rect;return;
     }
@@ -938,7 +945,18 @@ static void context_back(RhRuntime *r){
     }else context_close(r);
 }
 static int context_open(RhRuntime *r,int row,int col){
-    if(!r->active||row<0||row>=r->active->count||col<0||col>=r->active->rows[row].count)return 0;
+    if(!r->active||col<0)return 0;
+    if(row==-1){
+        if(col>=r->active->hero_count)return 0;
+        const RhServiceCard *c=&r->active->heroes[col];const RhGeometry *g=&r->session.config.geometry;
+        r->ctx_row=-1;r->ctx_col=col;r->ctx_open=CTX_POSTER;r->ctx_focus=0;r->ctx_alpha=0;
+        r->ctx_key[0]=0;snprintf(r->ctx_id,sizeof r->ctx_id,"%s",c->id);snprintf(r->ctx_type,sizeof r->ctx_type,"%s",c->type);
+        r->ctx_anchor=(RhCardRect){g->content_x,g->height*.24f,fminf(500,g->width*.42f),fminf(480,g->height*.5f)};
+        memset(r->ctx_focus_a,0,sizeof r->ctx_focus_a);r->control_open=r->menu_open=r->clock_focus=r->pointer_inertia=0;
+        r->hero_pending=-1;r->preview_row=-3;
+        (void)rh_runtime_request(r,RH_ACTION_TITLE_REFRESH,-1,col);return 1;
+    }
+    if(row<0||row>=r->active->count||col>=r->active->rows[row].count)return 0;
     const RhServiceRow *s=&r->active->rows[row];
     if(s->kind==RH_ROW_LOADING)return 0;
     r->ctx_row=row;r->ctx_col=col;r->ctx_open=1;r->ctx_focus=0;r->ctx_alpha=0;
@@ -956,6 +974,10 @@ static int context_open(RhRuntime *r,int row,int col){
 }
 static void context_rebind(RhRuntime *r){
     if(!r->ctx_open)return;
+    if(r->ctx_row==-1){
+        for(int i=0;i<r->active->hero_count;i++)if(!strcmp(r->ctx_id,r->active->heroes[i].id)&&!strcmp(r->ctx_type,r->active->heroes[i].type)){r->ctx_col=i;return;}
+        context_close(r);return;
+    }
     int row=-1,col=-1;
     for(int i=0;i<r->active->count;i++)if(!strcmp(r->ctx_key,r->active->rows[i].key)){row=i;break;}
     if(row>=0)for(int i=0;i<r->active->rows[row].count;i++){
@@ -968,6 +990,7 @@ static void context_rebind(RhRuntime *r){
 }
 static int context_options(RhRuntime *r,int ops[8]){
     if(!context_valid(r))return 0;
+    if(r->ctx_row==-1){ops[0]=CTX_DETAILS;ops[1]=CTX_TITLE_OPTIONS;ops[2]=CTX_TITLE_HISTORY;return 3;}
     const RhServiceRow *s=&r->active->rows[r->ctx_row];int n=0;
     if(s->kind==RH_ROW_CONTINUE||s->kind==RH_ROW_UPCOMING){
         ops[n++]=CTX_RESUME;ops[n++]=CTX_RESTART;ops[n++]=CTX_DETAILS;
@@ -1000,6 +1023,13 @@ static int context_activate(RhRuntime *r,int held){
     int ops[8],n=context_options(r,ops);
     if(r->ctx_focus<0||r->ctx_focus>=n)return 0;
     int op=ops[r->ctx_focus],row=r->ctx_row,col=r->ctx_col;
+    if(row==-1){
+        int flags=context_card(r)->title_flags;
+        if(op==CTX_TITLE_OPTIONS&&(flags&RH_TITLE_LIBRARY_PENDING))return 0;
+        if(op==CTX_TITLE_HISTORY&&(flags&RH_TITLE_WATCHED_PENDING))return 0;
+        context_close(r);
+        return rh_runtime_request(r,op==CTX_TITLE_OPTIONS?RH_ACTION_TITLE_LIBRARY:op==CTX_TITLE_HISTORY?RH_ACTION_TITLE_WATCHED:RH_ACTION_HERO,-1,col);
+    }
     const RhServiceRow *s=&r->active->rows[row];
     if(op==CTX_ROW_STYLE){
         r->ctx_open=CTX_STYLES;memset(r->ctx_focus_a,0,sizeof r->ctx_focus_a);
@@ -1153,7 +1183,7 @@ static const char *context_name(RhRuntime *r,const RhServiceCard *c,int op){
 static void context_draw(RhRuntime *r){
     if(!r->ctx_open||!context_valid(r))return;
     const RhGeometry *g=&r->session.config.geometry;
-    const RhServiceCard *c=&r->active->rows[r->ctx_row].cards[r->ctx_col];
+    const RhServiceCard *c=context_card(r);
     int reduced=r->session.config.reduced;float dt=r->frame_dt;
     r->ctx_alpha=reduced?1:anim_mola(r->ctx_alpha,1,dt,NV_MOLA_TELA);float a=r->ctx_alpha;
     context_anchor(r);
@@ -1172,7 +1202,7 @@ static void context_draw(RhRuntime *r){
     w=fminf(w,600);float h=2*RH_CTX_PAD+RH_CTX_HEADER+n*(RH_CTX_LINE+RH_CTX_GAP);
     RhCardRect q=rh_ctx_rect(r->ctx_anchor,g->width,g->height,w,h,RH_CTX_SIDE);
     RhCardRect info={0};
-    int show_info=r->active->rows[r->ctx_row].kind==RH_ROW_CATALOG&&
+    int show_info=(r->ctx_row==-1||r->active->rows[r->ctx_row].kind==RH_ROW_CATALOG)&&
         rh_ctx_info_rect(r->ctx_anchor,g->width,g->height,&q,&info);
     float line=fminf(RH_CTX_LINE,(q.h-2*RH_CTX_PAD-RH_CTX_HEADER)/fmaxf(1,n)-RH_CTX_GAP);
     if(line<16)return;
@@ -1496,7 +1526,7 @@ int rh_runtime_activate(RhRuntime *r,int long_press){
     if(r->menu_open)return long_press?0:menu_select(r,r->menu_index);
     if(r->clock_focus)return rh_runtime_clock_command(r,long_press);
     RhHomeSession *h=&r->session.home;
-    if(h->hero_focus)return long_press?0:rh_runtime_request(r,RH_ACTION_HERO,-1,r->hero);
+    if(h->hero_focus)return long_press?context_open(r,-1,r->hero):rh_runtime_request(r,RH_ACTION_HERO,-1,r->hero);
     int row=h->focus.fileira,col=h->focus.coluna;
     if(row<0||row>=r->active->count)return 0;
     const RhServiceRow *s=&r->active->rows[row];
