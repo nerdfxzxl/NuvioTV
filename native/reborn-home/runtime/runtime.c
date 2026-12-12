@@ -34,7 +34,8 @@ struct RhRuntime {
     uint32_t now,ok_since;
     int ok_down,ok_long,gesture_enabled,clock_focus;
     float clock_w,clock_h,clock_vw,clock_vh,clock_alpha,control_alpha;
-    int control_open,control_focus,control_flags,clock_state;
+    int control_open,control_focus,control_flags,control_edit,clock_state;
+    unsigned control_order;
     uint32_t clock_notice_since;
     char clock_notice[96];
     int menu_open,menu_index,menu_mask; float menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_focus[7];
@@ -127,7 +128,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=0;
     memset(r->menu_focus,0,sizeof r->menu_focus);r->host_hold=0;r->hold_fade=0;
     r->clock_w=r->clock_h=r->clock_vw=r->clock_vh=r->clock_alpha=r->control_alpha=0;
-    r->control_open=r->control_focus=r->clock_state=0;r->clock_notice[0]=0;
+    r->control_open=r->control_focus=r->control_edit=r->clock_state=0;r->clock_notice[0]=0;
     r->ctx_open=0;r->ctx_alpha=0;r->ctx_dir=0;
     r->video_token[0]=0;r->video_texture=0;r->video_ready=0;
     memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
@@ -1260,19 +1261,39 @@ static float clock_spring(float *v,float x,float goal,float dt,int reduced){
 /* central.c: CC_W=492, pad 20, 3 columns, gap 10, tile 104,
  * round 22. Host preferences remain authoritative. Only working shortcuts
  * are offered; unsupported Dolby/quality controls are never fabricated. */
-static const char *const control_labels[6]={"Choose streams","Trailers","Instant focus","Hero","Poster labels","Settings"};
+static const char *const control_labels[7]={"Choose streams","Trailers","Instant focus","Hero","Poster labels","Settings","Edit shortcuts"};
+#define CONTROL_DEFAULT (1u|(2u<<3)|(3u<<6)|(4u<<9)|(5u<<12)|(6u<<15))
+static int control_items(const RhRuntime *r,int out[7]){
+    int n=0,seen=0;
+    if(r->control_edit){for(int i=0;i<6;i++)out[n++]=i;}
+    else for(int i=0;i<6;i++){
+        int id=(int)((r->control_order>>(3*i))&7u)-1;
+        if(id<0||id>=6||(seen&(1<<id)))continue;
+        seen|=1<<id;out[n++]=id;
+    }
+    out[n++]=6;return n;
+}
+static int control_contains(const RhRuntime *r,int id){
+    for(int i=0;i<6;i++)if(((r->control_order>>(3*i))&7u)==(unsigned)(id+1))return 1;
+    return 0;
+}
 static void control_hit(RhRuntime *r,RhCardRect q,int col){
     if(r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-6;r->hits[k].col=col;}
 }
 static int control_select(RhRuntime *r,int col){
-    if(!r->active||!r->cb.action||col<0||col>=6)return 0;
-    RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,109+col};
-    if(col==5){r->control_open=0;r->clock_focus=0;}
+    int ids[7],n=control_items(r,ids);
+    if(!r->active||!r->cb.action||col<0||col>=n)return 0;
+    int id=ids[col];
+    if(id==6){r->control_edit=!r->control_edit;r->control_focus=0;return 1;}
+    RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,r->control_edit?200+id:109+id};
+    if(!r->control_edit&&id==5){r->control_open=0;r->clock_focus=0;}
     r->cb.action(r->cb.user,&cmd);return 1;
 }
 void rh_runtime_clock_state(RhRuntime *r,int flags,int state){
     if(!r)return;
     r->control_flags=flags&31;
+    r->control_order=(flags&(1<<30))?((unsigned)flags>>5)&0x3ffffu:CONTROL_DEFAULT;
+    int ids[7],n=control_items(r,ids);if(r->control_focus>=n)r->control_focus=n-1;
     if(state<0||state>2||state==r->clock_state)return;
     if(state==2){snprintf(r->clock_notice,sizeof r->clock_notice,"Catalog loading failed");r->clock_notice_since=r->now;}
     else if(state==0&&r->clock_state==1){snprintf(r->clock_notice,sizeof r->clock_notice,"Catalogs ready");r->clock_notice_since=r->now;}
@@ -1282,7 +1303,7 @@ void rh_runtime_clock_state(RhRuntime *r,int flags,int state){
 int rh_runtime_clock_command(RhRuntime *r,int held){
     if(!r||!r->active||r->ctx_open)return 0;
     r->menu_open=0;r->clock_focus=1;r->pointer_inertia=0;
-    if(held){r->control_open=!r->control_open;r->control_focus=0;r->hold_fade=1;r->hold_fade_since=r->now;return 1;}
+    if(held){r->control_open=!r->control_open;r->control_focus=r->control_edit=0;r->hold_fade=1;r->hold_fade_since=r->now;return 1;}
     if(r->control_open){r->control_open=0;return 1;}
     if(!r->cb.action)return 0;
     RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,RH_HOME_CLOCK};
@@ -1301,7 +1322,8 @@ static void clock_draw(RhRuntime *r){
     RhTextLine line=rh_text_line(r->text,TXT_PG_RELOGIO,caption,1,0xffffff);
     if(!line.tex)return;
     float goal=panel?fminf(492,g->width-2*NV_ILHA_MARGEM_D):fmaxf(NV_ILHA_REP_W,line.w+48),drop=NV_ILHA_H*.6f;
-    float panel_h=NV_ILHA_H+20+2*104+10+20+30;
+    int ids[7],n=control_items(r,ids),rows=(n+2)/3;
+    float panel_h=NV_ILHA_H+20+rows*104+(rows-1)*10+20+30;
     float goal_h=panel?panel_h:(activity||notice?NV_ILHA_H_ABERTA:NV_ILHA_H);
     if(r->clock_w<=0)r->clock_w=r->clock_h=drop;
     r->clock_w=clock_spring(&r->clock_vw,r->clock_w,visible?goal:drop,r->frame_dt,reduced);
@@ -1337,18 +1359,19 @@ static void clock_draw(RhRuntime *r){
     float ca=alpha*r->control_alpha;
     if(ca>.01f&&h>NV_ILHA_H+20&&w>170){
         rh_gl_push_clip(&r->gl,q.x,q.y,q.w,q.h);
-        RhTextLine header=rh_text_line(r->text,TXT_ILHA_NOME,"Control Center",1,0xffffff);
+        RhTextLine header=rh_text_line(r->text,TXT_ILHA_NOME,r->control_edit?"Edit shortcuts":"Control Center",1,0xffffff);
         if(header.tex)(void)rh_text_draw(r->text,header,q.x+20,q.y+(NV_ILHA_H-header.h)*.5f,ca);
         RhTextLine tm=rh_text_line(r->text,TXT_PG_RELOGIO,value,1,0xffffff);
         if(tm.tex&&header.w+tm.w+50<w)(void)rh_text_draw(r->text,tm,q.x+w-20-tm.w,q.y+(NV_ILHA_H-tm.h)*.5f,ca);
         float bw=(w-40-20)/3;
-        for(int i=0;i<6;i++){
+        for(int i=0;i<n;i++){
+            int id=ids[i];
             RhCardRect tile={q.x+20+(i%3)*(bw+10),q.y+NV_ILHA_H+20+(i/3)*114,bw,104};
-            int focus=panel&&i==r->control_focus,on=i<5&&(r->control_flags&(1<<i));
+            int focus=panel&&i==r->control_focus,on=id<5&&(r->control_flags&(1<<id));
             solid(r,tile,22,focus?.98f:.22f,ca*(focus?1:.7f));
-            const char *state=i==5?"Open":on?"On":"Off";
+            const char *state=id==6?(r->control_edit?"Done":"Open"):r->control_edit?(control_contains(r,id)?"Included":"Add"):id==5?"Open":on?"On":"Off";
             unsigned color=focus?0x202020:0xf5f5f5;
-            menu_label(r,control_labels[i],TXT_ILHA_SUB,tile.x+10,tile.y+36,tile.w-20,1,color,ca);
+            menu_label(r,id==6&&r->control_edit?"Done":control_labels[id],TXT_ILHA_SUB,tile.x+10,tile.y+36,tile.w-20,1,color,ca);
             menu_label(r,state,TXT_ILHA_APOIO,tile.x+10,tile.y+76,tile.w-20,1,color,ca);
             if(panel&&tile.y+tile.h<=q.y+q.h)control_hit(r,tile,i);
         }
@@ -1482,12 +1505,12 @@ RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int m
     if(r->ctx_open)return context_key(r,key,down,repeat);
     if(r->control_open){
         if(!down)return RH_HOME_NONE;
-        if(key==RH_NAV_BACK){r->control_open=0;return RH_HOME_MOVED;}
-        int c=r->control_focus;
+        if(key==RH_NAV_BACK){if(r->control_edit){r->control_edit=0;r->control_focus=0;}else r->control_open=0;return RH_HOME_MOVED;}
+        int ids[7],n=control_items(r,ids),c=r->control_focus;
         if(key==RH_NAV_LEFT&&c%3>0)c--;
-        if(key==RH_NAV_RIGHT&&c%3<2)c++;
+        if(key==RH_NAV_RIGHT&&c%3<2&&c+1<n)c++;
         if(key==RH_NAV_UP&&c>=3)c-=3;
-        if(key==RH_NAV_DOWN&&c<3)c+=3;
+        if(key==RH_NAV_DOWN&&c/3<(n-1)/3)c=c+3<n?c+3:n-1;
         r->control_focus=c;return RH_HOME_MOVED;
     }
     if(!down){rh_render_release(&r->session,key);return RH_HOME_NONE;}

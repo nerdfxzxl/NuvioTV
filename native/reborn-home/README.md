@@ -107,3 +107,6 @@ The native draw backend now supports nested clip rectangles; text within sidebar
 
 ## P1/P2: hero context actions
 Long OK on the hero now opens the same native context island with title-only actions (details, library and watched) and no row-style inspector. Hero actions have the same epoch/revision and bounds checks as catalogue actions; stable hero identity is rebound across snapshots. Automatic carousel changes pause while a context/menu/clock is focused. Backdrop decode has a portrait fallback. Kotlin/C regression tests verify title actions and reject style operations on hero items.
+
+## P1/P2: profile-scoped shortcut editing
+Control Center now offers a native Edit shortcuts tile. Existing host-backed shortcuts can be removed or appended in the user's order; an intentionally empty list still exposes the editor. Persistence uses the explicit profile layout store with validated IDs, and host settings remain the authoritative toggle state. D-pad and direct touch use the same list. Regression covers entering edit mode and dispatching a membership update. This covers the available implemented shortcuts, not Legacy's complete 27-item catalog.

@@ -78,6 +78,11 @@ int main(int argc,char **argv){
     assert(rh_runtime_activate(r,1));
     assert(rh_runtime_key(r,RH_NAV_RIGHT,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==110);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)); /* Edit shortcuts */
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==200);
+    assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_key(r,RH_NAV_LEFT,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);

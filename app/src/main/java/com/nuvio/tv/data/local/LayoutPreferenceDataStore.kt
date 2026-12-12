@@ -97,6 +97,21 @@ class LayoutPreferenceDataStore @Inject constructor(
         store(profileId).edit { it[booleanPreferencesKey("reborn_native_instant_focus")]=value }
     }
 
+    // Ordered shortcut IDs, packed in 3-bit slots. Zero is an intentionally empty list.
+    private val nativeControlKey = intPreferencesKey("reborn_native_control_order")
+    private val nativeControlDefault = (1 or (2 shl 3) or (3 shl 6) or (4 shl 9) or (5 shl 12) or (6 shl 15))
+    internal fun nativeControlOrder(profileId:Int):Flow<Int> =
+        store(profileId).data.map { it[nativeControlKey] ?: nativeControlDefault }
+    internal suspend fun toggleNativeControlShortcut(profileId:Int,id:Int){
+        if(profileManager.activeProfileId.value!=profileId||id !in 0..5)return
+        store(profileId).edit { prefs ->
+            val value=prefs[nativeControlKey]?:nativeControlDefault
+            val list=(0..5).map { (value ushr (it*3)) and 7 }.filter { it in 1..6 }.distinct().toMutableList()
+            if(!list.remove(id+1))list.add(id+1)
+            prefs[nativeControlKey]=list.foldIndexed(0){i,v,entry->v or (entry shl (i*3))}
+        }
+    }
+
     private val gson = Gson()
 
     private val layoutKey = stringPreferencesKey("selected_layout")

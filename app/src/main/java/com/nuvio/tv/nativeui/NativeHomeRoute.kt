@@ -82,6 +82,7 @@ internal fun NativeHomeRoute(
         val instantFocus by produceState(false,profile) {
             viewModel.layoutPreferenceDataStore.nativeInstantFocus(profile).collect { value=it }
         }
+        val controlOrder by produceState(0x358d1,profile){viewModel.layoutPreferenceDataStore.nativeControlOrder(profile).collect { value=it }}
         val playerSettings by viewModel.playerSettingsDataStore.playerSettings.collectAsStateWithLifecycle(initialValue=PlayerSettings())
         val ready=profileReady&&uiState.layoutPreferencesReady&&rawStyles!=null
         var acknowledged by remember { mutableStateOf(false) }
@@ -115,6 +116,7 @@ internal fun NativeHomeRoute(
                         a.col==112 -> { scope.launch { viewModel.layoutPreferenceDataStore.setHeroSectionEnabled(!uiState.heroSectionEnabled) }; Unit }
                         a.col==113 -> { scope.launch { viewModel.layoutPreferenceDataStore.setPosterLabelsEnabled(!uiState.posterLabelsEnabled) }; Unit }
                         a.col==114 -> hostCommand(4)
+                        a.col in 200..205 -> { scope.launch { viewModel.layoutPreferenceDataStore.toggleNativeControlShortcut(profile,a.col-200) }; Unit }
                         else -> Unit
                     }
                     NativeActionKind.PREVIEW -> preview=service.preview(a)
@@ -177,7 +179,7 @@ internal fun NativeHomeRoute(
             (if(uiState.focusedPosterBackdropTrailerEnabled)2 else 0) or (if(instantFocus)4 else 0) or
             (if(uiState.heroSectionEnabled)8 else 0) or (if(uiState.posterLabelsEnabled)16 else 0)
         SideEffect { surface.configure(configuration);surface.menuMask(menuMask or (if(showContinueWatchingManualPlayOption)128 else 0));surface.profile(profileInfo)
-            surface.clockState(clockFlags,if(uiState.isLoading)1 else if(uiState.error!=null)2 else 0) }
+            surface.clockState(clockFlags or ((controlOrder and 0x3ffff) shl 5) or (1 shl 30),if(uiState.isLoading)1 else if(uiState.error!=null)2 else 0) }
         DisposableEffect(owner,surface){
             fun sync(){resumed=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED);surface.setForeground(resumed)}
             val observer=LifecycleEventObserver { _,_->sync() }
