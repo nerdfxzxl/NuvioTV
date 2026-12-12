@@ -55,7 +55,7 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
     if(!data||len>RH_WIRE_MAX)return 0;
     Reader rd={data,len};uint32_t magic;int declared=0;
     RhServiceCatalog *c=calloc(1,sizeof *c);if(!c)return 0;
-    if(!u32(&rd,&magic)||(magic!=0x52424833u&&magic!=0x52424834u&&magic!=0x52424835u&&magic!=0x52424836u&&magic!=0x52424837u&&magic!=0x52424838u)||!u64(&rd,&c->epoch)||!c->epoch||
+    if(!u32(&rd,&magic)||(magic!=0x52424833u&&magic!=0x52424834u&&magic!=0x52424835u&&magic!=0x52424836u&&magic!=0x52424837u&&magic!=0x52424838u&&magic!=0x52424839u)||!u64(&rd,&c->epoch)||!c->epoch||
         !u64(&rd,&c->revision)||!c->revision||!number(&rd,&c->count,RH_HOME_MAX_ROWS)||
         !number(&rd,&declared,RH_HOME_MAX_ITEMS)||!number(&rd,&c->hero_count,RH_HERO_MAX)||
         !number(&rd,&c->restore_row,c->count)||!number(&rd,&c->restore_col,RH_HOME_MAX_ITEMS))goto bad;
@@ -103,6 +103,17 @@ int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out){
         for(int j=0;j<c->stats_n_days;j++)if(!number(&rd,&c->stats_days[j],10000000))goto bad;
         if(!number(&rd,&c->stats_recent_count,5))goto bad;
         for(int j=0;j<c->stats_recent_count;j++)if(!field(&rd,&c->stats_recent[j],512))goto bad;
+    }
+    c->resume_row=c->resume_col=-1;
+    if(magic>=0x52424839u){
+        if(!number(&rd,&c->resume_row,c->count)||!number(&rd,&c->resume_col,RH_HOME_MAX_ITEMS))goto bad;
+        if((c->resume_row==0)!=(c->resume_col==0))goto bad;
+        c->resume_row--;c->resume_col--;
+        if(c->resume_row>=0){
+            RhServiceRow *rr=&c->rows[c->resume_row];
+            if(rr->kind!=RH_ROW_CONTINUE||c->resume_col>=rr->count||
+                rr->cards[c->resume_col].progress<1||rr->cards[c->resume_col].progress>98)goto bad;
+        }
     }
     if(rd.left)goto bad;
     c->home_rows=calloc((size_t)c->count,sizeof *c->home_rows);

@@ -106,9 +106,19 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
     }
     val heroes=if(state.heroSectionEnabled) state.heroItems.distinctBy { it.apiType to it.id }.take(6).map { title(it,"") } else emptyList()
     val guide=extras.channels.take(384).map { c ->
-        title(c.item,c.base).let { it.copy(id=opaque("guide|"+c.base+"|"+c.item.id),meta=c.source) }
+        title(c.item,c.base).let { it.copy(id=opaque("guide|"+c.base+"|"+c.item.id),type="channel",meta=c.source) }
     }
-    return NativeSnapshot(epoch,revision,rows,heroes,art,streaming=streaming,guideState=extras.guideState,guide=guide,stats=extras.stats)
+    // Only offer a real, recently persisted unfinished playback matching this return.
+    val notice=extras.resume
+    val rr=if(notice!=null)rows.indexOfFirst { it.kind==NativeRowKind.CONTINUE } else -1
+    val rc=if(rr>=0&&notice!=null)rows[rr].cards.indexOfFirst { card ->
+        val p=((card.target as? NativeTarget.Continue)?.item as? ContinueWatchingItem.InProgress)?.progress
+        p!=null&&p.contentId==notice.id&&p.contentType.equals(notice.type,true)&&
+            p.lastWatched>=notice.started-5000&&p.lastWatched<=notice.returned+120000&&
+            card.progress in 1..98
+    }else -1
+    return NativeSnapshot(epoch,revision,rows,heroes,art,streaming=streaming,guideState=extras.guideState,guide=guide,stats=extras.stats,
+        resumeRow=if(rc>=0)rr else -1,resumeCol=rc)
 }
 
 /** Keep host sort policy (including split/unreleased items), but resolve

@@ -19,7 +19,7 @@ import java.util.Calendar
 import java.util.Locale
 
 internal data class NativeGuideEntry(val item:MetaPreview,val base:String,val source:String)
-internal data class NativeHomeExtras(val guideState:Int=0,val channels:List<NativeGuideEntry> = emptyList(),val stats:NativeStats=NativeStats())
+internal data class NativeHomeExtras(val guideState:Int=0,val channels:List<NativeGuideEntry> = emptyList(),val stats:NativeStats=NativeStats(),val resume:NativePlaybackReturn?=null)
 
 /** Only configured, enabled channel catalogs are queried. No guessed M3U URL
  * or programme schedule. Use the original catalogue service and detail route. */
@@ -73,4 +73,19 @@ internal fun nativeMonthlyStats(items:List<WatchedItem>,now:Long=System.currentT
     return NativeStats(2,SimpleDateFormat("MMMM yyyy",Locale.getDefault()).format(month.time),movies,episodes.size,
         episodes.map { it.contentId }.distinct().size,days.count { it>0 },days,
         valid.distinctBy { it.contentType to it.contentId }.take(5).map { it.title })
+}
+
+/** Process-local, profile-owned playback return. No player or persistence changes. */
+internal data class NativePlaybackReturn(val profile:Int,val id:String,val type:String,val started:Long,val returned:Long)
+internal object NativePlaybackNotice {
+    private var playing:NativePlaybackReturn?=null
+    private val state=kotlinx.coroutines.flow.MutableStateFlow<NativePlaybackReturn?>(null)
+    val notice:kotlinx.coroutines.flow.StateFlow<NativePlaybackReturn?> = state
+    fun enter(profile:Int,id:String?,type:String?){
+        state.value=null
+        playing=if(id.isNullOrBlank()||type.isNullOrBlank())null else NativePlaybackReturn(profile,id,type,System.currentTimeMillis(),0)
+    }
+    fun leave(profile:Int){val p=playing;playing=null;state.value=p?.takeIf { it.profile==profile }?.copy(returned=System.currentTimeMillis())}
+    fun dismiss(profile:Int){if(state.value?.profile==profile)state.value=null}
+    fun clearOther(profile:Int){if(playing?.profile!=profile)playing=null;if(state.value?.profile!=profile)state.value=null}
 }

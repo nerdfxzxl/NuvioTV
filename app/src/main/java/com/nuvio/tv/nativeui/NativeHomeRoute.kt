@@ -96,6 +96,14 @@ internal fun NativeHomeRoute(
         var auxMode by remember { mutableIntStateOf(0) }
         var auxReload by remember { mutableIntStateOf(0) }
         var extras by remember { mutableStateOf(NativeHomeExtras()) }
+        val returnNotice by NativePlaybackNotice.notice.collectAsStateWithLifecycle()
+        LaunchedEffect(profile,returnNotice){
+            NativePlaybackNotice.clearOther(profile)
+            returnNotice?.takeIf { it.profile==profile }?.let { n ->
+                delay((n.returned+30*60_000L-System.currentTimeMillis()).coerceAtLeast(0L))
+                if(NativePlaybackNotice.notice.value==n)NativePlaybackNotice.dismiss(profile)
+            }
+        }
         LaunchedEffect(auxMode,auxReload,ready,profile){
             if(!ready||auxMode==0){extras=NativeHomeExtras();return@LaunchedEffect}
             if(auxMode==1){
@@ -142,6 +150,7 @@ internal fun NativeHomeRoute(
                         a.col==114 -> hostCommand(4)
                         a.col==115||a.col==116 -> {auxMode=a.col-114;auxReload++;preview=null}
                         a.col==117 -> {auxMode=0;extras=NativeHomeExtras()}
+                        a.col==118 -> NativePlaybackNotice.dismiss(profile)
                         a.col in 200..205 -> { scope.launch { viewModel.layoutPreferenceDataStore.toggleNativeControlShortcut(profile,a.col-200) }; Unit }
                         else -> Unit
                     }
@@ -193,7 +202,7 @@ internal fun NativeHomeRoute(
             uiState.movieWatchedPending,uiState.librarySourceMode) {
             Triple(if(cwReady)uiState else uiState.copy(continueWatchingItems=emptyList(),upcomingItems=emptyList()),styles,cwSortMode)
         }
-        val latestProjection by rememberUpdatedState(projection to extras)
+        val latestProjection by rememberUpdatedState(projection to extras.copy(resume=returnNotice?.takeIf { it.profile==profile }))
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
         val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,uiState.modernLandscapePostersEnabled,
             uiState.focusedPosterBackdropExpandEnabled,instantFocus){

@@ -977,6 +977,10 @@ open class MainActivity : ComponentActivity() {
                             val route = entry.destination.route
                             if (route == previousRoute) return@collect
                             val leftPlayer = previousRoute == Screen.Player.route
+                            val noticeProfile=profileManager.activeProfileId.value
+                            com.nuvio.tv.nativeui.NativePlaybackNotice.clearOther(noticeProfile)
+                            if(leftPlayer)com.nuvio.tv.nativeui.NativePlaybackNotice.leave(noticeProfile)
+                            if(route==Screen.Player.route)com.nuvio.tv.nativeui.NativePlaybackNotice.enter(noticeProfile,entry.arguments?.getString("contentId"),entry.arguments?.getString("contentType"))
                             val returnedHome = previousRoute != null && route == Screen.Home.route
                             if (leftPlayer || returnedHome) {
                                 startupSyncService.requestNavigationSync()
