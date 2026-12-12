@@ -32,6 +32,17 @@ class NativeHomeProjectionTest {
         assertNull(snapshot.resolve(action.copy(revision=8)))
         assertEquals(url,snapshot.artwork.resolve(snapshot.rows[0].cards[0].poster))
     }
+    @Test fun collectionCoverAndBannerUseLegacyGroupFallback(){
+        val cover="https://example.invalid/group.jpg"
+        val group=Collection("g","Genres",backdropImageUrl=cover,folders=listOf(CollectionFolder("f","Drama")))
+        val streaming=Collection("s","Streaming",backdropImageUrl=cover,folders=listOf(CollectionFolder("n","Netflix")))
+        val snapshot=projectNativeHome(HomeUiState(homeRows=listOf(HomeRow.CollectionRow(group),HomeRow.CollectionRow(streaming))),1,1)
+        assertEquals(1,snapshot.rows.size)
+        assertEquals(1,snapshot.streaming.size)
+        assertEquals(cover,snapshot.artwork.resolve(snapshot.rows[0].cards[0].poster))
+        assertEquals(cover,snapshot.artwork.resolve(snapshot.streaming[0].backdrop))
+        assertEquals(NativeResolved.Card(NativeTarget.Folder("s","n")),snapshot.resolve(NativeAction(1,1,NativeActionKind.FOLDER,-2,0)))
+    }
     @Test fun latestPausedMovieIsFirstAndDuplicateKeepsNewestProgress(){
         fun progress(id:String,watched:Long,position:Long)=ContinueWatchingItem.InProgress(
             WatchProgress(id,"movie",id,null,null,null,id,null,null,null,position,3600000,watched))

@@ -33,7 +33,10 @@ struct RhRuntime {
     RhGesture gesture;
     uint32_t now,ok_since;
     int ok_down,ok_long,gesture_enabled,clock_focus;
-    float clock_w,clock_h,clock_vw,clock_vh,clock_alpha;
+    float clock_w,clock_h,clock_vw,clock_vh,clock_alpha,control_alpha;
+    int control_open,control_focus,control_flags,clock_state;
+    uint32_t clock_notice_since;
+    char clock_notice[96];
     int menu_open,menu_index,menu_mask; float menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_focus[7];
     char profile_name[160],profile_avatar[65]; unsigned profile_color;
     int host_hold;uint32_t host_hold_since,hold_fade_since;float hold_fade;
@@ -123,7 +126,8 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
     r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=0;
     memset(r->menu_focus,0,sizeof r->menu_focus);r->host_hold=0;r->hold_fade=0;
-    r->clock_w=r->clock_h=r->clock_vw=r->clock_vh=r->clock_alpha=0;
+    r->clock_w=r->clock_h=r->clock_vw=r->clock_vh=r->clock_alpha=r->control_alpha=0;
+    r->control_open=r->control_focus=r->clock_state=0;r->clock_notice[0]=0;
     r->ctx_open=0;r->ctx_alpha=0;r->ctx_dir=0;
     r->video_token[0]=0;r->video_texture=0;r->video_ready=0;
     memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
@@ -688,7 +692,7 @@ static int menu_move(const RhRuntime *r,int delta){
     int next=rh_tv_move(r->menu_mask,cur,delta);
     return cur==4&&delta>0&&n>0?7:next;
 }
-static void menu_open(RhRuntime *r){r->menu_open=1;r->menu_index=0;r->clock_focus=0;}
+static void menu_open(RhRuntime *r){r->control_open=0;r->menu_open=1;r->menu_index=0;r->clock_focus=0;}
 static int menu_select(RhRuntime *r,int id){
     if(!r->active||id<0)return 0;
     if(id>=7){
@@ -940,7 +944,7 @@ static int context_open(RhRuntime *r,int row,int col){
     r->ctx_base_style=rh_style_visible(s->preference)?s->preference:0;r->ctx_style=r->ctx_base_style;
     memcpy(r->ctx_sizes,s->style_sizes,sizeof r->ctx_sizes);
     memset(r->ctx_focus_a,0,sizeof r->ctx_focus_a);
-    r->menu_open=r->clock_focus=r->pointer_inertia=0;r->preview_row=-3;
+    r->control_open=r->menu_open=r->clock_focus=r->pointer_inertia=0;r->preview_row=-3;
     if(s->kind==RH_ROW_CATALOG)(void)rh_runtime_request(r,RH_ACTION_TITLE_REFRESH,row,col);
     return 1;
 }
@@ -1217,35 +1221,104 @@ static float clock_spring(float *v,float x,float goal,float dt,int reduced){
     if(fabsf(goal-x)<.0015f&&fabsf(*v)<.02f){*v=0;return goal;}
     return x;
 }
+/* central.c: CC_W=492, pad 20, 3 columns, gap 10, tile 104,
+ * round 22. Host preferences remain authoritative. Only working shortcuts
+ * are offered; unsupported Dolby/quality controls are never fabricated. */
+static const char *const control_labels[6]={"Choose streams","Trailers","Instant focus","Hero","Poster labels","Settings"};
+static void control_hit(RhRuntime *r,RhCardRect q,int col){
+    if(r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-6;r->hits[k].col=col;}
+}
+static int control_select(RhRuntime *r,int col){
+    if(!r->active||!r->cb.action||col<0||col>=6)return 0;
+    RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,109+col};
+    if(col==5){r->control_open=0;r->clock_focus=0;}
+    r->cb.action(r->cb.user,&cmd);return 1;
+}
+void rh_runtime_clock_state(RhRuntime *r,int flags,int state){
+    if(!r)return;
+    r->control_flags=flags&31;
+    if(state<0||state>2||state==r->clock_state)return;
+    if(state==2){snprintf(r->clock_notice,sizeof r->clock_notice,"Catalog loading failed");r->clock_notice_since=r->now;}
+    else if(state==0&&r->clock_state==1){snprintf(r->clock_notice,sizeof r->clock_notice,"Catalogs ready");r->clock_notice_since=r->now;}
+    else if(state==1)r->clock_notice[0]=0;
+    r->clock_state=state;
+}
+int rh_runtime_clock_command(RhRuntime *r,int held){
+    if(!r||!r->active||r->ctx_open)return 0;
+    r->menu_open=0;r->clock_focus=1;r->pointer_inertia=0;
+    if(held){r->control_open=!r->control_open;r->control_focus=0;r->hold_fade=1;r->hold_fade_since=r->now;return 1;}
+    if(r->control_open){r->control_open=0;return 1;}
+    if(!r->cb.action)return 0;
+    RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,RH_HOME_CLOCK};
+    r->cb.action(r->cb.user,&cmd);r->clock_focus=0;return 1;
+}
 static void clock_draw(RhRuntime *r){
     const RhGeometry *g=&r->session.config.geometry;char value[32];time_text(value,sizeof value);
     float progress=rh_runtime_hold_progress(r,r->now);
     /* Legacy menu_relogio_cabe: sidebar already displays the time. */
-    int visible=!r->menu_open||progress>0,reduced=r->session.config.reduced;
-    RhTextLine line=rh_text_line(r->text,TXT_PG_RELOGIO,value,1,0xffffff);
+    int notice=r->clock_notice[0]&&(uint32_t)(r->now-r->clock_notice_since)<3000u;
+    int activity=r->clock_state==1;
+    int panel=r->control_open;
+    int visible=panel||!r->menu_open||progress>0,reduced=r->session.config.reduced;
+    r->control_alpha=reduced?(float)panel:anim_mola(r->control_alpha,(float)panel,r->frame_dt,10);
+    const char *caption=activity?"Loading catalogs...":notice?r->clock_notice:value;
+    RhTextLine line=rh_text_line(r->text,TXT_PG_RELOGIO,caption,1,0xffffff);
     if(!line.tex)return;
-    float goal=fmaxf(NV_ILHA_REP_W,line.w+48),drop=NV_ILHA_H*.6f;
+    float goal=panel?fminf(492,g->width-2*NV_ILHA_MARGEM_D):fmaxf(NV_ILHA_REP_W,line.w+48),drop=NV_ILHA_H*.6f;
+    float panel_h=NV_ILHA_H+20+2*104+10+20+30;
+    float goal_h=panel?panel_h:(activity||notice?NV_ILHA_H_ABERTA:NV_ILHA_H);
     if(r->clock_w<=0)r->clock_w=r->clock_h=drop;
     r->clock_w=clock_spring(&r->clock_vw,r->clock_w,visible?goal:drop,r->frame_dt,reduced);
-    r->clock_h=clock_spring(&r->clock_vh,r->clock_h,visible?NV_ILHA_H:drop,r->frame_dt,reduced);
+    r->clock_h=clock_spring(&r->clock_vh,r->clock_h,visible?goal_h:drop,r->frame_dt,reduced);
     r->clock_alpha=reduced?(float)visible:anim_mola(r->clock_alpha,(float)visible,r->frame_dt,visible?9:12);
     float alpha=anim_clamp(r->clock_alpha,0,1),w=fmaxf(1,r->clock_w),h=fmaxf(1,r->clock_h);
     if(alpha<.005f)return;
     RhCardRect q={g->width-NV_ILHA_MARGEM_D-w,NV_ILHA_Y,w,h};
-    if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,h*.5f,.62f,alpha,1,1))
-        solid(r,q,h*.5f,.10f,.88f*alpha);
-    if(r->clock_focus){
+    float radius=fminf(h*.5f,anim_mistura(NV_ILHA_H*.5f,32,r->control_alpha));
+    if(panel)control_hit(r,(RhCardRect){0,0,g->width,g->height},-1);
+    if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,radius,.62f,alpha,!panel,1))
+        solid(r,q,radius,.10f,.88f*alpha);
+    if(r->clock_focus&&!panel){
         RhGlDraw ring=draw(q,GFX_ANEL,alpha,h*.5f);ring.par[0]=2/h;(void)rh_gl_draw(&r->gl,&ring);
     }
     /* central_segurar_pintar: clip an accent-colored pill to its progress. */
-    if(progress>.001f){
+    if(progress>.001f&&!panel){
         rh_gl_clip(&r->gl,q.x,q.y,q.w*progress,q.h);
         RhGlDraw fill=draw(q,GFX_COR,alpha,h*.5f);fill.color[0]=((r->profile_color>>16)&255)/255.f;fill.color[1]=((r->profile_color>>8)&255)/255.f;fill.color[2]=(r->profile_color&255)/255.f;
         (void)rh_gl_draw(&r->gl,&fill);rh_gl_unclip();
     }
     float content=alpha*anim_clamp((w-line.w)/48,0,1);
-    if(content>.01f&&w>=line.w&&h>=line.h)(void)rh_text_draw(r->text,line,q.x+(w-line.w)*.5f,q.y+(h-line.h)*.5f,content);
-    if(visible&&!r->menu_open&&!r->ctx_open&&alpha>.5f&&r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-3;r->hits[k].col=0;}
+    if(!panel&&r->control_alpha<.1f){
+        if(content>.01f&&w>=line.w&&h>=line.h)(void)rh_text_draw(r->text,line,q.x+(w-line.w)*.5f,q.y+(h-line.h)*.5f,content);
+        if(activity){
+            float f=(sinf((float)r->now*.004f)+1)*.5f;
+            solid(r,(RhCardRect){q.x+16,q.y+h-8,(w-32)*(.18f+.42f*f),3},1.5f,.9f,content);
+        }
+        if(visible&&!r->menu_open&&!r->ctx_open&&alpha>.5f&&r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-3;r->hits[k].col=0;}
+        if(r->clock_focus&&!r->ctx_open&&!r->menu_open&&!activity&&!notice&&progress<.01f)
+            menu_label(r,"Hold for options",TXT_ILHA_APOIO,q.x,q.y+h+16,w,1,0xc8c8c8,alpha);
+    }
+    float ca=alpha*r->control_alpha;
+    if(ca>.01f&&h>NV_ILHA_H+20&&w>170){
+        rh_gl_clip(&r->gl,q.x,q.y,q.w,q.h);
+        RhTextLine header=rh_text_line(r->text,TXT_ILHA_NOME,"Control Center",1,0xffffff);
+        if(header.tex)(void)rh_text_draw(r->text,header,q.x+20,q.y+(NV_ILHA_H-header.h)*.5f,ca);
+        RhTextLine tm=rh_text_line(r->text,TXT_PG_RELOGIO,value,1,0xffffff);
+        if(tm.tex&&header.w+tm.w+50<w)(void)rh_text_draw(r->text,tm,q.x+w-20-tm.w,q.y+(NV_ILHA_H-tm.h)*.5f,ca);
+        float bw=(w-40-20)/3;
+        for(int i=0;i<6;i++){
+            RhCardRect tile={q.x+20+(i%3)*(bw+10),q.y+NV_ILHA_H+20+(i/3)*114,bw,104};
+            int focus=panel&&i==r->control_focus,on=i<5&&(r->control_flags&(1<<i));
+            solid(r,tile,22,focus?.98f:.22f,ca*(focus?1:.7f));
+            const char *state=i==5?"Open":on?"On":"Off";
+            unsigned color=focus?0x202020:0xf5f5f5;
+            menu_label(r,control_labels[i],TXT_ILHA_SUB,tile.x+10,tile.y+36,tile.w-20,1,color,ca);
+            menu_label(r,state,TXT_ILHA_APOIO,tile.x+10,tile.y+76,tile.w-20,1,color,ca);
+            if(panel&&tile.y+tile.h<=q.y+q.h)control_hit(r,tile,i);
+        }
+        if(h>=panel_h-10)menu_label(r,"OK to change  ·  Back to close",TXT_ILHA_APOIO,q.x+20,q.y+panel_h-16,w-40,1,0xc8c8c8,ca);
+        rh_gl_unclip();
+    }
 }
 static void gesture_emit(void *user,RhKey key,int down,int repeat);
 static int hit(RhRuntime *r,float x,float y,int *row,int *col){
@@ -1263,6 +1336,7 @@ static int pointer_activate(RhRuntime *r,int held){
     int row,col;
     if(!r->active||r->pointer_revision!=r->active->revision||!r->pointer_target||
        !hit(r,r->pointer_last_x,r->pointer_last_y,&row,&col)||row!=r->pointer_row||col!=r->pointer_col)return 0;
+    if(r->control_open){if(row!=-6||col<0){r->control_open=0;return 1;}if(held)return 0;r->control_focus=col;return control_select(r,col);}
     if(row==-5)return context_touch(r,col,held);
     if(r->ctx_open)return 0;
     if(row==-4){if(held)return 0;if(col==-1){menu_open(r);return 1;}if(col==-2){r->menu_open=0;return 1;}if(col==7&&r->menu_index<7&&streaming_count(r)>0){r->menu_index=7;return 1;}return menu_select(r,col);}
@@ -1364,6 +1438,16 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
 RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int menu_top){
     if(!r||!r->active||key<RH_NAV_LEFT||key>RH_NAV_BACK)return RH_HOME_NONE;
     if(r->ctx_open)return context_key(r,key,down,repeat);
+    if(r->control_open){
+        if(!down)return RH_HOME_NONE;
+        if(key==RH_NAV_BACK){r->control_open=0;return RH_HOME_MOVED;}
+        int c=r->control_focus;
+        if(key==RH_NAV_LEFT&&c%3>0)c--;
+        if(key==RH_NAV_RIGHT&&c%3<2)c++;
+        if(key==RH_NAV_UP&&c>=3)c-=3;
+        if(key==RH_NAV_DOWN&&c<3)c+=3;
+        r->control_focus=c;return RH_HOME_MOVED;
+    }
     if(!down){rh_render_release(&r->session,key);return RH_HOME_NONE;}
     r->pointer_inertia=0;r->pointer_down=0;
     if(r->menu_open){
@@ -1396,13 +1480,9 @@ int rh_runtime_activate(RhRuntime *r,int long_press){
     if(!r||!r->active)return 0;
     r->session.user_interacted=1;
     if(r->ctx_open)return context_activate(r,long_press);
+    if(r->control_open)return long_press?0:control_select(r,r->control_focus);
     if(r->menu_open)return long_press?0:menu_select(r,r->menu_index);
-    if(r->clock_focus){
-        if(long_press)return 0;
-        RhServiceAction cmd={r->active->epoch,r->active->revision,RH_ACTION_HOST,-1,RH_HOME_CLOCK};
-        if(r->cb.action){r->cb.action(r->cb.user,&cmd);r->clock_focus=0;return 1;}
-        return 0;
-    }
+    if(r->clock_focus)return rh_runtime_clock_command(r,long_press);
     RhHomeSession *h=&r->session.home;
     if(h->hero_focus)return long_press?0:rh_runtime_request(r,RH_ACTION_HERO,-1,r->hero);
     int row=h->focus.fileira,col=h->focus.coluna;
@@ -1433,7 +1513,7 @@ static void gesture_emit(void *user,RhKey key,int down,int repeat){
 static void pointer_move(RhRuntime *r,float x,float y,uint32_t now){
     if(r->pointer_long)return;
     float dx=x-r->pointer_x,dy=y-r->pointer_y;
-    if(r->ctx_open){
+    if(r->ctx_open||r->control_open){
         if(dx*dx+dy*dy>32.f*32.f)r->pointer_moved=1;
         if(r->ctx_open==CTX_SIZE&&r->pointer_row==-5&&r->pointer_col==3&&r->pointer_moved)context_resize_x(r,x);
         r->pointer_last_x=x;r->pointer_last_y=y;return;
@@ -1500,7 +1580,7 @@ void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,flo
 }
 void rh_runtime_top(RhRuntime *r){
     if(!r||!r->active)return;
-    context_close(r);rh_runtime_cancel_input(r);rh_render_touch_clear(&r->session);
+    context_close(r);r->control_open=0;rh_runtime_cancel_input(r);rh_render_touch_clear(&r->session);
     r->session.user_interacted=1;
     RhHomeSession *h=&r->session.home;h->focus.fileira=h->focus.coluna=0;
     h->hero_focus=r->active->home.hero_available;

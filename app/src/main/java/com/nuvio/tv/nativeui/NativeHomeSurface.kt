@@ -56,6 +56,13 @@ internal class NativeHomeSurface(
     private var pointer=-1
     private var armed=false
     private var longFired=false
+    private var channelArmed=false
+    private var channelFired=false
+    private val channelHold=Runnable {
+        if(channelArmed&&!channelFired&&hasWindowFocus()&&hasFocus()){
+            channelFired=true;post { it.engine?.clockCommand(true) }
+        }
+    }
     private val hold=Runnable {
         if(armed&&!longFired&&hasWindowFocus()&&hasFocus()){
             longFired=true;post { it.engine?.activate(true) }
@@ -96,6 +103,11 @@ internal class NativeHomeSurface(
     }
     fun top()=post { it.engine?.top() }
     fun menuMask(mask:Int)=post { it.menuMask=mask;it.engine?.menuMask(mask) }
+    private var lastClockState:Pair<Int,Int>?=null
+    fun clockState(flags:Int,state:Int){
+        val v=flags to state;if(lastClockState==v)return;lastClockState=v
+        post { it.clockFlags=flags;it.clockState=state;it.engine?.clockState(flags,state) }
+    }
     private var lastProfile:NativeHomeProfile?=null
     fun profile(info:NativeHomeProfile){
         if(lastProfile==info)return
@@ -125,7 +137,7 @@ internal class NativeHomeSurface(
     }
     fun dispatchBack()=post { it.engine?.key(4,true,0,false);it.engine?.key(4,false,0,false) }
     private fun cancelInput(){
-        main.removeCallbacks(hold);armed=false;longFired=false;pointer=-1
+        main.removeCallbacks(hold);main.removeCallbacks(channelHold);armed=false;longFired=false;channelArmed=false;channelFired=false;pointer=-1
         post { it.engine?.cancelInput() }
     }
     override fun onFocusChanged(gainFocus:Boolean,direction:Int,previouslyFocusedRect:Rect?) {
@@ -146,6 +158,18 @@ internal class NativeHomeSurface(
             val action=event.action;val repeat=event.repeatCount
             if(action==KeyEvent.ACTION_DOWN||action==KeyEvent.ACTION_UP)
                 post { it.engine?.key(key,action==KeyEvent.ACTION_DOWN,repeat,false) }
+            return true
+        }
+        if(event.keyCode==KeyEvent.KEYCODE_CHANNEL_UP){
+            if(event.action==KeyEvent.ACTION_DOWN&&event.repeatCount==0){
+                channelArmed=true;channelFired=false;val now=event.eventTime
+                post { it.engine?.hold(true,now) };main.postDelayed(channelHold,600L)
+            }else if(event.action==KeyEvent.ACTION_UP){
+                main.removeCallbacks(channelHold);val now=event.eventTime
+                post { it.engine?.hold(false,now) }
+                if(channelArmed&&!channelFired&&!event.isCanceled)post { it.engine?.clockCommand(false) }
+                channelArmed=false;channelFired=false
+            }
             return true
         }
         if(event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER)){
@@ -206,6 +230,7 @@ internal class NativeHomeSurface(
         var config=NativeEngineConfig()
         var menuMask=63
         var profileName="";var profileAvatar="";var profileColor=0x1e88e5
+        var clockFlags=0;var clockState=0
         var epoch=0L
         var pending:ByteArray?=null
         val actions=ArrayList<NativeAction>()
@@ -314,6 +339,7 @@ internal class NativeHomeSurface(
                 engine=NativeHomeEngine(config,artwork){a->if(actions.size<128)actions.add(a)}
                 applyConfig();engine!!.menuMask(menuMask);engine!!.profile(profileName,profileAvatar,profileColor)
                 if(epoch>0)check(engine!!.begin(epoch))
+                engine!!.clockState(clockFlags,clockState)
                 pending?.let { check(engine!!.submit(it));pending=null }
             }
             // Legacy perfiltv.c Android GPU budget tiers. Keep the combined

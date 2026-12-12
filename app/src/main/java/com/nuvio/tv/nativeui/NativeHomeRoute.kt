@@ -24,6 +24,8 @@ import com.nuvio.tv.LocalNativeHomeMenuMask
 import com.nuvio.tv.LocalNativeHomeProfile
 import com.nuvio.tv.LocalSidebarExpanded
 import com.nuvio.tv.domain.model.MetaPreview
+import com.nuvio.tv.data.local.PlayerSettings
+import com.nuvio.tv.data.local.StreamAutoPlayMode
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.home.*
 import kotlinx.coroutines.channels.Channel
@@ -80,6 +82,7 @@ internal fun NativeHomeRoute(
         val instantFocus by produceState(false,profile) {
             viewModel.layoutPreferenceDataStore.nativeInstantFocus(profile).collect { value=it }
         }
+        val playerSettings by viewModel.playerSettingsDataStore.playerSettings.collectAsStateWithLifecycle(initialValue=PlayerSettings())
         val ready=profileReady&&uiState.layoutPreferencesReady&&rawStyles!=null
         var acknowledged by remember { mutableStateOf(false) }
         var presented by remember { mutableStateOf(false) }
@@ -106,6 +109,12 @@ internal fun NativeHomeRoute(
                         a.col in 100..106 -> hostCommand(a.col-100)
                         a.col==3 -> hostCommand(2)
                         a.col==107||a.col==108 -> { scope.launch { viewModel.layoutPreferenceDataStore.setNativeInstantFocus(profile,a.col==108) }; Unit }
+                        a.col==109 -> { scope.launch { viewModel.playerSettingsDataStore.setStreamAutoPlayMode(if(playerSettings.streamAutoPlayMode==StreamAutoPlayMode.MANUAL)StreamAutoPlayMode.FIRST_STREAM else StreamAutoPlayMode.MANUAL) }; Unit }
+                        a.col==110 -> { scope.launch { viewModel.layoutPreferenceDataStore.setFocusedPosterBackdropTrailerEnabled(!uiState.focusedPosterBackdropTrailerEnabled) }; Unit }
+                        a.col==111 -> { scope.launch { viewModel.layoutPreferenceDataStore.setNativeInstantFocus(profile,!instantFocus) }; Unit }
+                        a.col==112 -> { scope.launch { viewModel.layoutPreferenceDataStore.setHeroSectionEnabled(!uiState.heroSectionEnabled) }; Unit }
+                        a.col==113 -> { scope.launch { viewModel.layoutPreferenceDataStore.setPosterLabelsEnabled(!uiState.posterLabelsEnabled) }; Unit }
+                        a.col==114 -> hostCommand(4)
                         else -> Unit
                     }
                     NativeActionKind.PREVIEW -> preview=service.preview(a)
@@ -164,7 +173,11 @@ internal fun NativeHomeRoute(
                 expand=uiState.focusedPosterBackdropExpandEnabled,instant=instantFocus,
                 focusBorder=true)
         }
-        SideEffect { surface.configure(configuration);surface.menuMask(menuMask or (if(showContinueWatchingManualPlayOption)128 else 0));surface.profile(profileInfo) }
+        val clockFlags=(if(playerSettings.streamAutoPlayMode==StreamAutoPlayMode.MANUAL)1 else 0) or
+            (if(uiState.focusedPosterBackdropTrailerEnabled)2 else 0) or (if(instantFocus)4 else 0) or
+            (if(uiState.heroSectionEnabled)8 else 0) or (if(uiState.posterLabelsEnabled)16 else 0)
+        SideEffect { surface.configure(configuration);surface.menuMask(menuMask or (if(showContinueWatchingManualPlayOption)128 else 0));surface.profile(profileInfo)
+            surface.clockState(clockFlags,if(uiState.isLoading)1 else if(uiState.error!=null)2 else 0) }
         DisposableEffect(owner,surface){
             fun sync(){resumed=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED);surface.setForeground(resumed)}
             val observer=LifecycleEventObserver { _,_->sync() }

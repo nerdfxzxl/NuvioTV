@@ -87,7 +87,8 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
                 val c=row.collection
                 val cards=c.folders.take(remaining).map { f ->
                     NativeCard<NativeTarget>(opaque("folder|${c.id}|${f.id}"),"folder",f.title,
-                        NativeTarget.Folder(c.id,f.id),art.register(f.coverImageUrl),art.register(f.heroBackdropUrl),art.register(f.titleLogoUrl))
+                        NativeTarget.Folder(c.id,f.id),art.register(f.coverImageUrl?.takeIf { it.isNotBlank() }?:c.backdropImageUrl),
+                        art.register(f.heroBackdropUrl?.takeIf { it.isNotBlank() }?:f.coverImageUrl?.takeIf { it.isNotBlank() }?:c.backdropImageUrl),art.register(f.titleLogoUrl))
                 }
                 val shape=when(c.folders.firstOrNull()?.tileShape) { PosterShape.SQUARE->1;PosterShape.POSTER->2;else->0 }
                 if(c.title.equals("Streaming",ignoreCase=true)&&streaming.isEmpty()){

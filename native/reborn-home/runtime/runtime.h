@@ -27,6 +27,8 @@ void rh_runtime_top(RhRuntime *r);
 void rh_runtime_menu_mask(RhRuntime *r,int mask);
 void rh_runtime_profile(RhRuntime *r,const char *name,const char *avatar,unsigned color);
 void rh_runtime_host_hold(RhRuntime *r,int down,uint32_t now);
+void rh_runtime_clock_state(RhRuntime *r,int flags,int state);
+int rh_runtime_clock_command(RhRuntime *r,int held);
 float rh_runtime_hold_progress(RhRuntime *r,uint32_t now);
 void rh_runtime_video(RhRuntime *r,const char *token,GLuint texture,const float matrix[16],float aspect,int ready);
 #endif
