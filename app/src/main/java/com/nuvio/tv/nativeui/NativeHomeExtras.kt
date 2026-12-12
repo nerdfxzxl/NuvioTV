@@ -19,7 +19,7 @@ import java.util.Calendar
 import java.util.Locale
 
 internal data class NativeGuideEntry(val item:MetaPreview,val base:String,val source:String)
-internal data class NativeHomeExtras(val guideState:Int=0,val channels:List<NativeGuideEntry> = emptyList(),val stats:NativeStats=NativeStats(),val resume:NativePlaybackReturn?=null)
+internal data class NativeHomeExtras(val guideState:Int=0,val channels:List<NativeGuideEntry> = emptyList(),val stats:NativeStats=NativeStats(),val resume:NativePlaybackReturn?=null,val resumeProgress:com.nuvio.tv.domain.model.WatchProgress?=null)
 
 /** Only configured, enabled channel catalogs are queried. No guessed M3U URL
  * or programme schedule. Use the original catalogue service and detail route. */

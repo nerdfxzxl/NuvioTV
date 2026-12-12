@@ -18,7 +18,7 @@ import java.nio.ByteBuffer
  * Wire result: big-endian width, height, then tightly packed straight RGBA8. */
 internal class NativeHomeArtwork(
     context: Context,
-    private val resolve: (Long,Long,String)->String?
+    private val resolve: (Long,Long,String)->List<NativeArtworkChoice>?
 ) {
     private val app=context.applicationContext
     private val job=SupervisorJob()
@@ -49,28 +49,35 @@ internal class NativeHomeArtwork(
         "a99b2cbac6dc34ac724ef772407e68a5743e6e5d000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_plus.png",
         "3ad5817c3320e305ad2bf4cefca97e4552e34e95000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_rotate-ccw-clock.png"
     )
-    private fun resolveUrl(e:Long,r:Long,key:String):String?=icons[key] ?: profileArt?.takeIf { it.first==key }?.second ?: resolve(e,r,key)
+    private fun resolveChoices(e:Long,r:Long,key:String):List<NativeArtworkChoice>? =
+        (icons[key] ?: profileArt?.takeIf { it.first==key }?.second)?.let { listOf(NativeArtworkChoice(it)) } ?: resolve(e,r,key)
     fun close(){job.cancel()}
     fun decode(epoch: Long,revision: Long,key: String,limit: Int): ByteArray? {
-        val url=resolveUrl(epoch,revision,key)?:return null
+        val choices=resolveChoices(epoch,revision,key)?:return null
         if(limit !in 1..1920)return null
         return try {
             runBlocking(Dispatchers.IO + job) {
                 withTimeoutOrNull(15000L) {
-                    val result=SingletonImageLoader.get(app).execute(
-                        ImageRequest.Builder(app).data(url).size(limit,limit).allowHardware(false).build())
-                    if(result !is SuccessResult)return@withTimeoutOrNull null
-                    val bitmap=result.image.toBitmap()
-                    val w=bitmap.width;val h=bitmap.height
-                    if(w !in 1..limit || h !in 1..limit || w.toLong()*h>limit.toLong()*limit)return@withTimeoutOrNull null
-                    val colors=IntArray(w*h);bitmap.getPixels(colors,0,w,0,0,w,h)
-                    if(resolveUrl(epoch,revision,key)!=url)return@withTimeoutOrNull null
-                    ByteBuffer.allocate(8+colors.size*4).apply {
-                        putInt(w);putInt(h)
-                        colors.forEach { p ->
-                            put((p ushr 16).toByte());put((p ushr 8).toByte());put(p.toByte());put((p ushr 24).toByte())
+                    for(choice in choices){
+                        if(resolveChoices(epoch,revision,key)!=choices)return@withTimeoutOrNull null
+                        val result=withTimeoutOrNull(if(choices.size==1)14000L else 4500L) {
+                            SingletonImageLoader.get(app).execute(
+                                ImageRequest.Builder(app).data(choice.url).size(limit,limit).allowHardware(false).build())
                         }
-                    }.array()
+                        if(result !is SuccessResult)continue
+                        val bitmap=result.image.toBitmap()
+                        val w=bitmap.width;val h=bitmap.height
+                        if(w !in 1..limit||h !in 1..limit||!choice.accepts(w,h))continue
+                        val colors=IntArray(w*h);bitmap.getPixels(colors,0,w,0,0,w,h)
+                        if(resolveChoices(epoch,revision,key)!=choices)return@withTimeoutOrNull null
+                        return@withTimeoutOrNull ByteBuffer.allocate(8+colors.size*4).apply {
+                            putInt(w);putInt(h)
+                            colors.forEach { p ->
+                                put((p ushr 16).toByte());put((p ushr 8).toByte());put(p.toByte());put((p ushr 24).toByte())
+                            }
+                        }.array()
+                    }
+                    null
                 }
             }
         } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }

@@ -31,6 +31,7 @@ import com.nuvio.tv.ui.screens.home.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
@@ -68,7 +69,7 @@ internal fun NativeHomeRoute(
         val contentFocus=LocalContentFocusRequester.current
         val scope=rememberCoroutineScope()
         val service=remember(viewModel,profile){NativeHomeService(viewModel)}
-        val artwork=remember(service){NativeHomeArtwork(context,service::artwork)}
+        val artwork=remember(service){NativeHomeArtwork(context,service::artworkChoices)}
         val rawStyles by produceState<Map<String,String>?>(null,profile){
             viewModel.layoutPreferenceDataStore.nativeRowStyles(profile).collect { value=it }
         }
@@ -97,6 +98,17 @@ internal fun NativeHomeRoute(
         var auxReload by remember { mutableIntStateOf(0) }
         var extras by remember { mutableStateOf(NativeHomeExtras()) }
         val returnNotice by NativePlaybackNotice.notice.collectAsStateWithLifecycle()
+        val returnProgress by produceState<com.nuvio.tv.domain.model.WatchProgress?>(null,returnNotice,profile,ready,cwReady,uiState.continueWatchingEnabled){
+            value=null
+            val n=returnNotice?.takeIf { it.profile==profile }?:return@produceState
+            if(!ready||!cwReady||!uiState.continueWatchingEnabled||System.currentTimeMillis()-n.returned>45_000L)return@produceState
+            val p=kotlinx.coroutines.withTimeoutOrNull(15000L){
+                viewModel.watchProgressRepository.getProgress(n.id,profile).first { it!=null&&it.contentType.equals(n.type,true)&&it.lastWatched>=n.started-5000&&it.lastWatched<=n.returned+120000 }
+            }
+            if(p!=null&&p.isInProgress()&&!viewModel.watchProgressRepository.isDroppedShow(p.contentId)&&viewModel.profileManager.activeProfileId.value==profile){
+                value=p;delay((n.returned+45_000L-System.currentTimeMillis()).coerceAtLeast(0L));value=null
+            }
+        }
         LaunchedEffect(profile,returnNotice){
             NativePlaybackNotice.clearOther(profile)
             returnNotice?.takeIf { it.profile==profile }?.let { n ->
@@ -199,10 +211,10 @@ internal fun NativeHomeRoute(
             uiState.continueWatchingItems,uiState.upcomingItems,uiState.heroSectionEnabled,
             uiState.continueWatchingEnabled,uiState.useEpisodeThumbnailsInCw,cwReady,styles,cwSortMode,
             uiState.posterLibraryMembership,uiState.movieWatchedStatus,uiState.posterLibraryPending,
-            uiState.movieWatchedPending,uiState.librarySourceMode) {
+            uiState.movieWatchedPending,uiState.librarySourceMode,uiState.customPosterUrlPattern,uiState.customPosterEnabledScreens) {
             Triple(if(cwReady)uiState else uiState.copy(continueWatchingItems=emptyList(),upcomingItems=emptyList()),styles,cwSortMode)
         }
-        val latestProjection by rememberUpdatedState(projection to extras.copy(resume=returnNotice?.takeIf { it.profile==profile }))
+        val latestProjection by rememberUpdatedState(projection to extras.copy(resume=returnNotice?.takeIf { it.profile==profile },resumeProgress=returnProgress))
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
         val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,uiState.modernLandscapePostersEnabled,
             uiState.focusedPosterBackdropExpandEnabled,instantFocus){

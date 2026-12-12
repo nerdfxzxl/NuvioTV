@@ -30,24 +30,37 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         if(key in state.movieWatchedPending)f=f or 32
         return f
     }
-    fun backdrop(item:MetaPreview):String? {
-        // Legacy artehero_url_card: supplied background, IMDb still, then portrait.
-        val provided=listOfNotNull(item.background,item.landscapePoster).firstOrNull { it.isNotBlank()&&it!=item.poster }
-        if(provided!=null)return provided
-        val imdb=sequenceOf(item.imdbId,item.id).filterNotNull().map { it.substringBefore(':') }.firstOrNull { it.matches(Regex("tt[0-9]+")) }
-        return imdb?.let { "https://images.metahub.space/background/medium/$it/img" }?:item.poster
+    fun wide(url:String?)=url?.takeIf { it.isNotBlank() }?.let { NativeArtworkChoice(it,true) }
+    fun any(url:String?)=url?.takeIf { it.isNotBlank() }?.let { NativeArtworkChoice(it) }
+    fun metahub(id:String,imdbId:String?=null):String? {
+        val imdb=sequenceOf(imdbId,id).filterNotNull().map { it.substringBefore(':') }.firstOrNull { it.matches(Regex("tt[0-9]+")) }
+        return imdb?.let { "https://images.metahub.space/background/medium/$it/img" }
     }
-    fun title(item: MetaPreview,base: String, occurrence: Int = 0) = NativeCard<NativeTarget>(
+    fun backdrop(item:MetaPreview,hero:Boolean):String {
+        // Legacy arte_por_formato: reject decoded portrait art in wide slots,
+        // use a title background before the last-resort portrait. The hero
+        // retains the clean original backdrop instead of a rating-poster variant.
+        val customWide=!hero&&state.customPosterUrlPattern.isNotBlank()&&
+            com.nuvio.tv.core.poster.CustomPosterScreen.HOME in state.customPosterEnabledScreens
+        val sources=if(customWide)listOf(item.landscapePoster,item.background) else listOf(item.background,item.landscapePoster)
+        val portrait=item.rawPosterUrl?:item.poster
+        return art.registerChoices(sources.filter { !it.isNullOrBlank()&&it!=item.poster&&it!=portrait }.mapNotNull(::wide)+
+            listOfNotNull(wide(metahub(item.id,item.imdbId)),any(item.poster),any(portrait)))
+    }
+    fun title(item: MetaPreview,base: String, occurrence: Int = 0,hero:Boolean=false) = NativeCard<NativeTarget>(
         opaque("title|${item.apiType}|${item.id}|$occurrence"),item.apiType,item.name,
-        NativeTarget.Title(item,item.sourceAddonBaseUrl ?: base),art.register(item.poster),
-        art.register(backdrop(item)),art.register(item.logo),
+        NativeTarget.Title(item,item.sourceAddonBaseUrl ?: base),art.registerChoices(listOfNotNull(any(item.poster),any(item.rawPosterUrl),any(item.background))),
+        backdrop(item,hero),art.register(item.logo),
         listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),item.ageRating).joinToString(" · "),item.description.orEmpty(),titleFlags=flags(item))
+    fun cwArt(id:String,thumbnail:String?,landscape:String?,background:String?,poster:String?):String =
+        art.registerChoices(listOfNotNull(wide(if(state.useEpisodeThumbnailsInCw)thumbnail else null),
+            wide(landscape),wide(background?.takeUnless { it==poster }),wide(metahub(id)),any(poster)))
     fun rating(value:Float?):Int=(value?.takeIf { it.isFinite()&&it>0 }?.times(10)?.roundToInt()?:0).coerceIn(0,100)
     fun history(item: ContinueWatchingItem): NativeCard<NativeTarget> = when(item) {
         is ContinueWatchingItem.InProgress -> item.progress.let { p ->
             NativeCard(opaque("cw|${p.contentType}|${p.contentId}|${p.videoId}|${p.season}|${p.episode}"),p.contentType,p.name,
-                NativeTarget.Continue(item),art.register(item.originalPoster?:p.poster),
-                art.register((if(state.useEpisodeThumbnailsInCw)item.episodeThumbnail else null)?:item.customLandscapePoster?:p.backdrop),art.register(p.logo),
+                NativeTarget.Continue(item),art.registerChoices(listOfNotNull(any(p.poster),any(item.originalPoster))),
+                cwArt(p.contentId,item.episodeThumbnail,item.customLandscapePoster,p.backdrop,item.originalPoster?:p.poster),art.register(p.logo),
                 p.episodeTitle.orEmpty(),item.episodeDescription.orEmpty(),
                 (p.progressPercentage.takeIf { it.isFinite() }?:0f).times(100).roundToInt(),p.season?:0,p.episode?:0,
                 remainingMinutes=if(p.duration>0) ((p.remainingTime/60000).coerceIn(0,100000)).toInt() else 0,
@@ -55,8 +68,8 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         }
         is ContinueWatchingItem.NextUp -> item.info.let { p ->
             NativeCard(opaque("cw|${p.contentType}|${p.contentId}|${p.videoId}|${p.season}|${p.episode}"),p.contentType,p.name,
-                NativeTarget.Continue(item),art.register(item.originalPoster?:p.poster),
-                art.register((if(state.useEpisodeThumbnailsInCw)p.thumbnail else null)?:item.customLandscapePoster?:p.backdrop),art.register(p.logo),
+                NativeTarget.Continue(item),art.registerChoices(listOfNotNull(any(p.poster),any(item.originalPoster))),
+                cwArt(p.contentId,p.thumbnail,item.customLandscapePoster,p.backdrop,item.originalPoster?:p.poster),art.register(p.logo),
                 p.episodeTitle.orEmpty(),p.episodeDescription.orEmpty(),0,p.season,p.episode,
                 ratingTenths=rating(p.imdbRating),nextUp=true,airLabel=if(!p.hasAired)p.airDateLabel.orEmpty() else "")
         }
@@ -70,9 +83,10 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         val bounded=cards.take(remaining);remaining-=bounded.size
         rows+=NativeRow(key,name,catalogId,kind,target,bounded,styles[key]?:NativeStyle(),shape,viewAll)
     }
-    if(state.continueWatchingEnabled&&state.continueWatchingItems.isNotEmpty())
+    val historyItems=mergeNativeReturnProgress(state.continueWatchingItems,extras.resumeProgress)
+    if(state.continueWatchingEnabled&&historyItems.isNotEmpty())
         append("continue_watching","Continue Watching","",NativeRowKind.CONTINUE,NativeRowTarget.History,
-            orderedNativeHistory(state.continueWatchingItems,sortMode).take(remaining).map(::history))
+            orderedNativeHistory(historyItems,sortMode).take(remaining).map(::history))
     if(state.upcomingItems.isNotEmpty())
         append("upcoming_section","Upcoming","",NativeRowKind.UPCOMING,NativeRowTarget.History,
             state.upcomingItems.take(remaining).map(::history))
@@ -104,7 +118,7 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
             }
         }
     }
-    val heroes=if(state.heroSectionEnabled) state.heroItems.distinctBy { it.apiType to it.id }.take(6).map { title(it,"") } else emptyList()
+    val heroes=if(state.heroSectionEnabled) state.heroItems.distinctBy { it.apiType to it.id }.take(6).map { title(it,"",hero=true) } else emptyList()
     val guide=extras.channels.take(384).map { c ->
         title(c.item,c.base).let { it.copy(id=opaque("guide|"+c.base+"|"+c.item.id),type="channel",meta=c.source) }
     }
@@ -139,4 +153,23 @@ internal fun orderedNativeHistory(items:List<ContinueWatchingItem>,mode:Continue
         if(previous==null||time(item)>time(previous))latest[k]=item
     }
     return sortContinueWatchingItems(latest.values.toList(),mode)
+}
+
+/** Bridge only a real confirmed recent repository position while Home's
+ * metadata pipeline catches up. A newer canonical item always wins. */
+internal fun mergeNativeReturnProgress(items:List<ContinueWatchingItem>,p:WatchProgress?):List<ContinueWatchingItem>{
+    if(p==null||!p.isInProgress())return items
+    val same=items.filter { item -> when(item){
+        is ContinueWatchingItem.InProgress -> item.progress.contentId==p.contentId&&item.progress.contentType.equals(p.contentType,true)
+        is ContinueWatchingItem.NextUp -> item.info.contentId==p.contentId&&item.info.contentType.equals(p.contentType,true)
+    } }
+    if(same.any { it.shufflePlayback||when(it){
+        is ContinueWatchingItem.InProgress -> it.progress.lastWatched>=p.lastWatched
+        is ContinueWatchingItem.NextUp -> it.info.lastWatched>=p.lastWatched
+    } })return items
+    val old=same.filterIsInstance<ContinueWatchingItem.InProgress>().firstOrNull {
+        it.progress.season==p.season&&it.progress.episode==p.episode&&it.progress.videoId==p.videoId
+    }
+    val patch=old?.copy(progress=p)?:ContinueWatchingItem.InProgress(p)
+    return listOf(patch)+items.filterNot { it in same }
 }

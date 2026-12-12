@@ -65,6 +65,30 @@ class NativeHomeProjectionTest {
         assertEquals(1,stats.movies);assertEquals(2,stats.episodes);assertEquals(1,stats.shows);assertEquals(1,stats.activeDays)
         assertEquals(31,stats.days.size);assertEquals(3,stats.days[11])
     }
+    @Test fun artworkCandidatesRejectPortraitAndRetainOriginal(){
+        val poster="https://example.invalid/rating.jpg"
+        val raw="https://example.invalid/original.jpg"
+        val wide="https://example.invalid/wide.jpg"
+        val item=MetaPreview(id="tt123",type=ContentType.MOVIE,name="Example",poster=poster,
+            posterShape=PosterShape.POSTER,background=wide,logo=null,description=null,
+            releaseInfo=null,imdbRating=null,genres=emptyList(),rawPosterUrl=raw)
+        val snap=projectNativeHome(HomeUiState(heroSectionEnabled=true,heroItems=listOf(item)),1,1)
+        val choices=snap.artwork.choices(snap.heroes[0].backdrop)!!
+        assertEquals(wide,choices[0].url);assertFalse(choices[0].accepts(300,450))
+        assertEquals("https://images.metahub.space/background/medium/tt123/img",choices[1].url)
+        assertTrue(choices.last().accepts(300,450))
+        assertEquals(listOf(poster,raw,wide),snap.artwork.choices(snap.heroes[0].poster)!!.map { it.url })
+    }
+    @Test fun confirmedReturnBridgesMetadataWithoutReplacingNewerHistory(){
+        fun p(watched:Long,position:Long)=WatchProgress("m","movie","Movie",null,null,null,"m",null,null,null,position,3600000,watched)
+        val stale=ContinueWatchingItem.InProgress(p(100,600000),episodeDescription="Metadata")
+        val fresh=p(200,1200000)
+        assertEquals(fresh,(mergeNativeReturnProgress(listOf(stale),fresh).single() as ContinueWatchingItem.InProgress).progress)
+        assertEquals("Metadata",(mergeNativeReturnProgress(listOf(stale),fresh).single() as ContinueWatchingItem.InProgress).episodeDescription)
+        assertEquals(listOf(stale),mergeNativeReturnProgress(listOf(stale),p(50,100000)))
+        assertEquals(1,mergeNativeReturnProgress(emptyList(),fresh).size)
+        assertTrue(mergeNativeReturnProgress(emptyList(),p(300,3600000)).isEmpty())
+    }
     @Test fun playbackReturnRequiresMatchingRecentProgress(){
         val item=ContinueWatchingItem.InProgress(WatchProgress("movie1","movie","Movie",null,null,null,"movie1",null,null,null,1200000,3600000,20000))
         val state=HomeUiState(continueWatchingEnabled=true,continueWatchingItems=listOf(item))

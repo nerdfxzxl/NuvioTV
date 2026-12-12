@@ -40,17 +40,26 @@ internal data class NativeStyle(val selected: Int = 0, val sizes: List<Int> = Li
     }
 }
 
+/** Candidate lists remain in the host; the wire carries only opaque keys.
+ * A landscape candidate may reject an image that decodes as a portrait. */
+internal data class NativeArtworkChoice(val url:String,val landscape:Boolean=false) {
+    fun accepts(w:Int,h:Int):Boolean = w>0&&h>0&&(!landscape||w>=h)
+}
 internal class NativeArtworkTokens(private val epoch: Long) {
-    private val urls = LinkedHashMap<String, String>()
-    fun register(url: String?): String {
-        if (url.isNullOrBlank() || url.length > 16384 ||
-            !(url.startsWith("https://", true) || url.startsWith("http://", true))) return ""
-        val key = opaque("$epoch:$url")
-        if (urls.size >= 31200 && key !in urls) return ""
-        urls[key] = url
+    private val urls = LinkedHashMap<String, List<NativeArtworkChoice>>()
+    fun register(url: String?): String = registerChoices(listOfNotNull(url?.let { NativeArtworkChoice(it) }))
+    fun registerChoices(choices:List<NativeArtworkChoice>):String {
+        val valid=choices.filter { it.url.isNotBlank()&&it.url.length<=16384&&
+            (it.url.startsWith("https://",true)||it.url.startsWith("http://",true)) }.distinct().take(6)
+        if(valid.isEmpty())return ""
+        val key=if(valid.size==1&&!valid[0].landscape)opaque("$epoch:${valid[0].url}")
+            else opaque("$epoch:choices:"+valid.joinToString("|"){ "${it.landscape}:${it.url.length}:${it.url}" })
+        if(urls.size>=31200&&key !in urls)return ""
+        urls[key]=valid
         return key
     }
-    fun resolve(key: String): String? = if (validToken(key)) urls[key] else null
+    fun choices(key:String):List<NativeArtworkChoice>? = if(validToken(key))urls[key] else null
+    fun resolve(key:String):String?=choices(key)?.firstOrNull()?.url
 }
 internal enum class NativeRowKind { CATALOG, CONTINUE, UPCOMING, FOLDER, LOADING }
 internal enum class NativeActionKind(val wire: Int) {
@@ -198,12 +207,13 @@ internal class NativeSnapshotOwner<T,R> {
         return if(a.row==-1)s.heroes.getOrNull(a.col) else s.rows.getOrNull(a.row)?.cards?.getOrNull(a.col)
     }
     @Synchronized fun accepts(a: NativeAction): Boolean = active?.let { it.epoch==a.epoch && it.revision==a.revision }==true
-    @Synchronized fun artwork(e: Long,r: Long,key: String): String? {
+    @Synchronized fun artwork(e: Long,r: Long,key: String): String? = artworkChoices(e,r,key)?.firstOrNull()?.url
+    @Synchronized fun artworkChoices(e: Long,r: Long,key: String): List<NativeArtworkChoice>? {
         if (e != epoch) return null
         // Artwork tokens are stable inside an epoch. A worker may finish after
         // a newer catalogue revision was acknowledged, but never across profiles.
         return listOfNotNull(active,pending).firstNotNullOfOrNull { s ->
-            if(s.epoch==e && s.revision>=r) s.artwork.resolve(key) else null
+            if(s.epoch==e && s.revision>=r) s.artwork.choices(key) else null
         }
     }
 }
