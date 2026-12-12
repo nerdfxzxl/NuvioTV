@@ -171,7 +171,7 @@ jobs:
           path: native/usenet/prebuilt
           key: ${{ runner.os }}-reborn-usenet-v1-${{ hashFiles('native/usenet/**', 'tests/usenet_prebuilts_test.py') }}
       - name: Test changed Usenet verification inputs
-        if: steps.usenet-cache.outputs.cache-hit != 'true' || (github.event_name == 'workflow_dispatch' && inputs.assemble_apk)
+        if: steps.usenet-cache.outputs.cache-hit != 'true' || (((github.event_name == 'workflow_dispatch' && inputs.assemble_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reborn-candidate]'))))
         run: python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
       - name: Verify pinned Usenet binaries
         run: |
@@ -194,24 +194,24 @@ jobs:
           find app/build/intermediates/assets -name InterDisplay-Regular.ttf -print -quit | grep -q InterDisplay-Regular.ttf
 
       - name: Configure permanent independent signing
-        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
+        if: ((github.event_name == 'workflow_dispatch' && inputs.assemble_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reborn-candidate]')))
         env:
           REBORN_SIGNING_BUNDLE_BASE64: ${{ secrets.REBORN_SIGNING_BUNDLE_BASE64 }}
         run: python3 tools/reborn/configure-signing.py
       - name: Verify generated release login configuration
-        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
+        if: ((github.event_name == 'workflow_dispatch' && inputs.assemble_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reborn-candidate]')))
         run: python3 tools/reborn/verify-login-config.py
       - name: Assemble signed 3B candidate
-        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
+        if: ((github.event_name == 'workflow_dispatch' && inputs.assemble_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reborn-candidate]')))
         run: ./gradlew --build-cache :app:assembleFullRelease --stacktrace
       - name: Verify candidate signatures and unchanged playback bridge
-        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
+        if: ((github.event_name == 'workflow_dispatch' && inputs.assemble_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reborn-candidate]')))
         run: python3 tools/reborn/verify-unified-home-apks.py
       - name: Verify native Home packaging
-        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
+        if: ((github.event_name == 'workflow_dispatch' && inputs.assemble_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reborn-candidate]')))
         run: python3 tools/reborn/verify-native-home-apks.py
       - name: Upload TV ARM32 candidate
-        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
+        if: ((github.event_name == 'workflow_dispatch' && inputs.assemble_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reborn-candidate]')))
         uses: actions/upload-artifact@v7
         with:
           path: dist/Reborn-home-armeabi-v7a.apk
@@ -219,7 +219,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload phone ARM64 candidate
-        if: github.event_name == 'workflow_dispatch' && inputs.assemble_apk
+        if: ((github.event_name == 'workflow_dispatch' && inputs.assemble_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reborn-candidate]')))
         uses: actions/upload-artifact@v7
         with:
           path: dist/Reborn-home-arm64-v8a.apk
