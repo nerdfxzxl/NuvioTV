@@ -32,6 +32,18 @@ class NativeHomeProjectionTest {
         assertNull(snapshot.resolve(action.copy(revision=8)))
         assertEquals(url,snapshot.artwork.resolve(snapshot.rows[0].cards[0].poster))
     }
+    @Test fun landscapeArtworkUsesActualBackgroundBeforePortrait(){
+        val poster="https://example.invalid/poster.jpg"
+        val wide="https://example.invalid/wide.jpg"
+        val item=MetaPreview(id="tt123",type=ContentType.MOVIE,name="Example",poster=poster,
+            posterShape=PosterShape.POSTER,background=poster,logo=null,description=null,
+            releaseInfo=null,imdbRating=null,genres=emptyList())
+        val state=HomeUiState(heroSectionEnabled=true,heroItems=listOf(item,item.copy(id="tt456",landscapePoster=wide),item.copy(id="custom")))
+        val snap=projectNativeHome(state,1,1)
+        assertEquals("https://images.metahub.space/background/medium/tt123/img",snap.artwork.resolve(snap.heroes[0].backdrop))
+        assertEquals(wide,snap.artwork.resolve(snap.heroes[1].backdrop))
+        assertEquals(poster,snap.artwork.resolve(snap.heroes[2].backdrop))
+    }
     @Test fun collectionCoverAndBannerUseLegacyGroupFallback(){
         val cover="https://example.invalid/group.jpg"
         val group=Collection("g","Genres",backdropImageUrl=cover,folders=listOf(CollectionFolder("f","Drama")))

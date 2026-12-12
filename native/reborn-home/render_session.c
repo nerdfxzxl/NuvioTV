@@ -315,6 +315,13 @@ void rh_render_frame(RhRenderSession *s,uint32_t now,float dt,const RhRenderSink
         float height=NV_LEGACY_ROW_HEAD_H+m->total_height,ry=y;y+=height+gap;
         if(ry>g->height+200 || ry+height< -200)continue;
         float alpha=s->stage_split?anim_clamp((ry-(top-80))/80,0,1):rh_dynamic_fade(m,ry);
+        /* Legacy alfaFileiraHome + smoothstep group opacity. */
+        int portrait=s->config.mobile&&g->height>g->width;
+        if(portrait||(s->config.mobile&&s->free_y)){
+            float cut=portrait&&!g->hero_enabled?132.f:0.f;
+            alpha=anim_clamp((ry+height-cut)/80.f,0,1);
+        }
+        alpha=alpha*alpha*(3-2*alpha);
         if(alpha<=0)continue;
         float card_y=ry+(m->type==FILEIRA_HEROI?62:m->type==FILEIRA_HEROI_DIVIDIDO?59:NV_LEGACY_ROW_HEAD_H);
         int active=!h->hero_focus&&h->focus.fileira==r;

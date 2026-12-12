@@ -95,7 +95,7 @@ internal class NativeHomeSurface(
     }
     fun begin(epoch:Long)=post {
         it.epoch=epoch;it.pending=null;it.actions.clear()
-        it.engine?.let { e->check(e.begin(epoch)) }
+        it.engine?.let { e->check(e.begin(epoch));e.clockState(it.clockFlags,it.clockState) }
     }
     fun submit(wire:ByteArray)=post {
         val e=it.engine

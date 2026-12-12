@@ -477,17 +477,21 @@ static void card_sink(void *user,const RhRenderCard *card){
         }
         int wide=q.w>q.h||card->open>.15f;
         int expandable=rh_expansion_allowed(card->type,g->landscape_posters,r->session.config.mobile&&g->height>g->width,r->session.config.expand);
+        const RhRowGeometry *m=&r->session.home.geometry[card->row];
+        int art_wide=rh_expansion_art_wide(card->type,g->landscape_posters,r->session.config.mobile&&g->height>g->width,r->session.config.expand,m->width,m->height);
         const char *key=row->kind==RH_ROW_FOLDER?first(s->poster,s->backdrop):
-            wide?first(s->backdrop,s->poster):first(s->poster,s->backdrop);
+            art_wide?first(s->backdrop,s->poster):first(s->poster,s->backdrop);
         if(card->focused&&expandable)(void)rh_art_request(r->art,s->logo,0,3);
         int priority=card->focused?3:1;
         RhArtTexture ready=rh_art_request(r->art,key,0,priority);
-        const char *alternate=wide?s->poster:s->backdrop;
+        const char *alternate=row->kind==RH_ROW_FOLDER?s->backdrop:art_wide?s->poster:s->backdrop;
         if(!ready.tex&&alternate&&*alternate&&(!key||strcmp(key,alternate))){
             RhArtTexture fallback=rh_art_request(r->art,alternate,0,priority);
-            if(fallback.tex){key=alternate;ready=fallback;}
+            if(fallback.tex)ready=fallback;
         }
-        artwork(r,key,q,0,priority,alpha,card->focus,radius);
+        /* Reuse the texture already requested, avoiding a second cache scan per card. */
+        if(ready.tex){RhGlDraw d=draw(q,GFX_CARD,alpha,radius);d.texture=ready.tex;d.texture_aspect=ready.w/(float)ready.h;d.focus=card->focus;d.cover=1;(void)rh_gl_draw(&r->gl,&d);}
+        else solid(r,q,radius,.10f,alpha);
         if(!ready.tex && !wide && row->kind!=RH_ROW_CONTINUE && row->kind!=RH_ROW_UPCOMING)
             block(r,s->title,TXT_BODY,q.x+12,q.y+q.h*.40f,q.w-24,q.h*.50f,alpha*.84f);
         if(card->focused&&expandable&&card->open>.95f&&!r->clock_focus)video_draw(r,s,q,radius,alpha);

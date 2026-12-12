@@ -9,6 +9,11 @@ void rh_expansion_reset(RhExpansion *s) { *s=(RhExpansion){0,-1,-1}; }
 int rh_expansion_allowed(TipoFileira t,int landscape,int portrait,int enabled) {
     return enabled && !portrait && (t==FILEIRA_POSTER || (t==FILEIRA_NORMAL && !landscape));
 }
+int rh_expansion_art_wide(TipoFileira type,int landscape,int portrait,int enabled,float base_w,float base_h){
+    if(rh_expansion_allowed(type,landscape,portrait,enabled))return 1;
+    if(type==FILEIRA_FICHA||type==FILEIRA_TOP10_NUM||type==FILEIRA_TOP10||type==FILEIRA_POSTER_GRANDE||type==FILEIRA_HEROI_DIVIDIDO||type==FILEIRA_PALCO)return 0;
+    return base_w>base_h;
+}
 void rh_expansion_retarget(RhExpansion *s,RhCardAnim *cards,size_t n,int row,int col,uint32_t now) {
     if(s->row==row && s->col==col) return;
     for(size_t i=0;i<n;i++) cards[i].start=cards[i].open;

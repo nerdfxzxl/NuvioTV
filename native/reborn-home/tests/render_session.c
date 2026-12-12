@@ -11,6 +11,11 @@ static void card(void *user,const RhRenderCard *c){
     if(c->focused){t->focus++;t->open=c->open;if(c->type==FILEIRA_PALCO)t->stage++;}
 }
 int main(void){
+    assert(rh_expansion_art_wide(FILEIRA_POSTER,0,0,1,212,318));
+    assert(!rh_expansion_art_wide(FILEIRA_POSTER,0,0,0,212,318));
+    assert(!rh_expansion_art_wide(FILEIRA_POSTER,0,1,1,212,318));
+    assert(rh_expansion_art_wide(FILEIRA_NORMAL,1,0,1,384,216));
+    assert(!rh_expansion_art_wide(FILEIRA_FICHA,1,0,1,540,318));
     RhRenderConfig cfg={{1920,1080,198,1816,1,1,1,1,0,0,0,1},0,1,1,1};
     RhRowGeometry p,st;
     assert(rh_dynamic_measure(&cfg.geometry,FILEIRA_POSTER,FIL_TIPO_CARTAZ,1,0,&p));

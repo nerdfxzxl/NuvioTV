@@ -30,10 +30,17 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         if(key in state.movieWatchedPending)f=f or 32
         return f
     }
+    fun backdrop(item:MetaPreview):String? {
+        // Legacy artehero_url_card: supplied background, IMDb still, then portrait.
+        val provided=listOfNotNull(item.background,item.landscapePoster).firstOrNull { it.isNotBlank()&&it!=item.poster }
+        if(provided!=null)return provided
+        val imdb=sequenceOf(item.imdbId,item.id).filterNotNull().map { it.substringBefore(':') }.firstOrNull { it.matches(Regex("tt[0-9]+")) }
+        return imdb?.let { "https://images.metahub.space/background/medium/$it/img" }?:item.poster
+    }
     fun title(item: MetaPreview,base: String, occurrence: Int = 0) = NativeCard<NativeTarget>(
         opaque("title|${item.apiType}|${item.id}|$occurrence"),item.apiType,item.name,
         NativeTarget.Title(item,item.sourceAddonBaseUrl ?: base),art.register(item.poster),
-        art.register(item.backdropUrl),art.register(item.logo),
+        art.register(backdrop(item)),art.register(item.logo),
         listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),item.ageRating).joinToString(" · "),item.description.orEmpty(),titleFlags=flags(item))
     fun rating(value:Float?):Int=(value?.takeIf { it.isFinite()&&it>0 }?.times(10)?.roundToInt()?:0).coerceIn(0,100)
     fun history(item: ContinueWatchingItem): NativeCard<NativeTarget> = when(item) {
