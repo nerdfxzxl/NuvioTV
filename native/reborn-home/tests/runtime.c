@@ -2,6 +2,7 @@
 #include "gesture.h"
 #include "runtime/special_geometry.h"
 #include "runtime/sidebar_legacy.h"
+#include "runtime/hero_legacy.h"
 #include <math.h>
 #include <EGL/egl.h>
 #include <SDL.h>
@@ -32,6 +33,8 @@ int main(int argc,char **argv){
     assert(fabsf(rank.y-(400-162.5f*.8f))<.01f);
     RhCardRect ficha=rh_ficha_island((RhCardRect){200,100,540,300});
     assert(ficha.x==422&&ficha.y==112&&ficha.w==318&&ficha.h==276);
+    RhHeroCopy copy=rh_hero_copy(974,90,1,1,0,168,72,22,54,1,0);
+    assert(copy.action==902&&copy.synopsis==790&&copy.secondary==750&&copy.meta==708&&copy.logo==518);
     float ys[7];assert(rh_tv_layout(63,ys)==608.f&&ys[0]==120&&ys[5]==199&&ys[4]==515);
     assert(rh_tv_move(63,0,1)==5&&rh_tv_move(63,5,1)==1&&rh_tv_move(63,0,-1)==0);
     assert(argc==2);

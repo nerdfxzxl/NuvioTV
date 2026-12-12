@@ -3,6 +3,7 @@
 #include "gesture.h"
 #include "special_geometry.h"
 #include "sidebar_legacy.h"
+#include "hero_legacy.h"
 #include <stdio.h>
 #include <time.h>
 #include <SDL_ttf.h>
@@ -21,7 +22,8 @@ struct RhRuntime {
     uint64_t epoch,revision;
     int attached,ttf,hero;
     uint32_t hero_since,hero_request_since,hero_fade_since;
-    int hero_pending,hero_previous;
+    int hero_pending,hero_previous,hero_slide_dir;
+    float hero_slide_from,hero_dots;
     float frame_dt;
     uint32_t timeline_since[RH_HOME_MAX_ROWS];
     float timeline_col[RH_HOME_MAX_ROWS],timeline_year[RH_HOME_MAX_ROWS];
@@ -56,7 +58,7 @@ static RhPixels decode(void *user,const char *key,int limit){
 RhRuntime *rh_runtime_create(const RhRenderConfig *cfg,RhRuntimeCallbacks cb){
     if(!cfg)return NULL;
     RhRuntime *r=calloc(1,sizeof *r);if(!r)return NULL;
-    r->cb=cb;r->radius=12;r->menu_mask=63;r->profile_color=0x1e88e5;r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->hero_pending=r->hero_previous=-1;
+    r->cb=cb;r->radius=12;r->menu_mask=63;r->profile_color=0x1e88e5;r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->hero_pending=r->hero_previous=-1;r->hero_dots=-1;
     if(!rh_mailbox_init(&r->mailbox)){free(r);return NULL;}
     if(pthread_mutex_init(&r->identity_lock,NULL)){rh_mailbox_destroy(&r->mailbox);free(r);return NULL;}
     rh_render_reset(&r->session,cfg);return r;
@@ -86,7 +88,7 @@ void rh_runtime_destroy(RhRuntime *r,int valid){
 }
 int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     if(!r||!rh_mailbox_begin(&r->mailbox,epoch))return 0;
-    identity(r,epoch,0);r->hero=0;r->hero_since=0;r->hero_pending=r->hero_previous=-1;r->hit_count=0;
+    identity(r,epoch,0);r->hero=0;r->hero_since=0;r->hero_pending=r->hero_previous=-1;r->hero_slide_dir=0;r->hero_dots=-1;r->hit_count=0;
     rh_runtime_cancel_input(r);
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
     r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=0;
@@ -413,7 +415,86 @@ static void select_hero(RhRuntime *r,int direction,uint32_t now,int manual){
     if(manual){
         /* Explicit user selection bypasses the automatic artwork readiness gate. */
         r->hero_previous=r->hero;r->hero=r->hero_pending;r->hero_pending=-1;
+        r->hero_slide_dir=direction;r->hero_slide_from=0;
+        if(r->pointer_scroll==RH_SCROLL_HERO&&fabsf(r->pointer_hero_dx)>1)
+            r->hero_slide_from=anim_clamp(fabsf(r->pointer_hero_dx)/r->session.config.geometry.width,0,1);
         r->hero_fade_since=r->hero_since=now;
+    }
+}
+static void hero_art(RhRuntime *r,const RhServiceCard *c,RhCardRect q,float alpha,float text_h){
+    if(alpha<=.001f)return;
+    RhArtTexture t=rh_art_request(r->art,first(c->backdrop,c->poster),1,4);
+    if(!t.tex)return;
+    RhGlDraw d=draw(q,GFX_VITRINE,alpha,0);d.texture=t.tex;d.texture_aspect=t.w/(float)t.h;
+    d.focus=.92f;d.par[0]=.28f;d.par[1]=1;d.color[0]=.38f*text_h/q.h;
+    (void)rh_gl_draw(&r->gl,&d);
+}
+static void hero_meta(const char *input,char *out,size_t cap,char rating[16]){
+    snprintf(out,cap,"%s",input?input:"");rating[0]=0;
+    char *p=strstr(out,"IMDb ");
+    if(p){
+        size_t i=0;const char *v=p+5;
+        while(i<14&&((v[i]>='0'&&v[i]<='9')||v[i]=='.')){rating[i]=v[i];i++;}
+        rating[i]=0;
+        if(i){
+            char *start=p;
+            if(p-out>=4&&!memcmp(p-4," · ",4))start=p-4;
+            char *after=p+5+i;
+            if(start==out&&!strncmp(after," · ",4))after+=4;
+            memmove(start,after,strlen(after)+1);
+        }
+    }
+}
+static RhHeroCopy hero_copy_draw(RhRuntime *r,const RhServiceCard *c,float x,float y,float text_h,float a,int compact,int button){
+    const RhGeometry *g=&r->session.config.geometry;
+    float width=fminf(760,g->content_right-g->content_x),logoW=fminf(NV_DIN_LOGO_MAX_W,width);
+    char meta[512],rating[16];hero_meta(c->meta,meta,sizeof meta,rating);
+    RhTextLine syn=rh_text_block(r->text,TXT_HERO_SIN,c->synopsis,1,0xffffff,width);
+    float hSin=syn.tex?fminf(syn.h,(compact?2:3)*NV_LD_HERO_SIN):0;
+    float base=y+text_h-NV_DIN_TEXTO_BASE+70;
+    float bh=NV_HERO_BOTAO_COMPACTO_H, gap=22,minTop=y+(compact?132:54);
+    RhHeroCopy p=rh_hero_copy(base,hSin,*meta!=0,*rating!=0,0,compact?NV_DIN_LOGO_H*.75f:NV_DIN_LOGO_H,bh,gap,minTop,1,0);
+    if(compact)while(p.logo<minTop&&hSin>0){
+        hSin=fmaxf(0,hSin-NV_LD_HERO_SIN);p=rh_hero_copy(base,hSin,*meta!=0,*rating!=0,0,NV_DIN_LOGO_H*.75f,bh,gap,minTop,1,0);
+    }
+    logo_or_title(r,c,x,p.logo+p.logoHeight,logoW,p.logoHeight,a,5);
+    if(*meta){
+        RhTextLine l=rh_text_line(r->text,TXT_HERO_META,meta,1,0xb3b3b3);
+        if(l.tex){rh_gl_clip(&r->gl,x,p.meta,width,l.h);(void)rh_text_draw(r->text,l,x,p.meta,a);rh_gl_unclip();}
+    }
+    if(*rating){
+        RhTextLine mark=rh_text_line(r->text,TXT_CW_BADGE,"IMDb",1,0x101010);
+        RhTextLine val=rh_text_line(r->text,TXT_HERO_META,rating,1,0xffffff);
+        if(mark.tex){
+            RhCardRect q={x,p.secondary,mark.w+14,28};RhGlDraw d=draw(q,GFX_COR,a,5);
+            d.color[0]=.96f;d.color[1]=.77f;d.color[2]=.13f;(void)rh_gl_draw(&r->gl,&d);
+            (void)rh_text_draw(r->text,mark,q.x+7,q.y+(q.h-mark.h)*.5f,a);
+            if(val.tex)(void)rh_text_draw(r->text,val,q.x+q.w+12,q.y+(q.h-val.h)*.5f,a);
+        }
+    }
+    if(hSin>0)block(r,c->synopsis,TXT_HERO_SIN,x,p.synopsis,width,hSin,a);
+    if(button&&a>.004f){
+        int focus=r->session.home.hero_focus;
+        RhTextLine l=rh_text_line(r->text,TXT_DET_BOTAO,"View title",1,focus?0x101010:0xf5f5f5);
+        RhCardRect q={x,p.action,l.w+76,bh};
+        if(focus)solid(r,q,bh*.5f,.98f,a);
+        else if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,bh*.5f,.62f,a,1,1))solid(r,q,bh*.5f,.14f,a);
+        if(l.tex)(void)rh_text_draw(r->text,l,x+(q.w-l.w)*.5f,q.y+(bh-l.h)*.5f,a);
+    }
+    return p;
+}
+static void hero_points(RhRuntime *r,float right,float cy,int n,int selected,float alpha){
+    if(n<=1||alpha<=.004f)return;
+    if(r->hero_dots<0||r->session.config.reduced||fabsf(r->hero_dots-selected)>1.5f)r->hero_dots=(float)selected;
+    else r->hero_dots=anim_mola(r->hero_dots,(float)selected,r->frame_dt,14);
+    float w=(n-1)*18+26,x=right-22-14-w;
+    for(int i=0;i<2;i++){
+        RhArtTexture t=rh_art_request(r->art,rh_hero_arrows[i],0,5);
+        if(t.tex){RhGlDraw d=draw((RhCardRect){i?right-22:x-36,cy-11,22,22},GFX_MARCA,.55f*alpha,0);d.texture=t.tex;(void)rh_gl_draw(&r->gl,&d);}
+    }
+    for(int i=0;i<n;i++){
+        float k=fmaxf(0,1-fabsf(i-r->hero_dots)),pw=8+18*k;
+        solid(r,(RhCardRect){x,cy-4,pw,8},4,1,(.34f+.61f*k)*alpha);x+=pw+10;
     }
 }
 static void hero(RhRuntime *r,uint32_t now){
@@ -428,7 +509,7 @@ static void hero(RhRuntime *r,uint32_t now){
         RhArtTexture t=rh_art_request(r->art,key,1,4);
         if(t.tex||!key||!*key||now-r->hero_request_since>=1500u){
             r->hero_previous=r->hero;r->hero=r->hero_pending;r->hero_pending=-1;
-            r->hero_fade_since=now;r->hero_since=now;
+            r->hero_fade_since=now;r->hero_since=now;r->hero_slide_dir=0;r->hero_slide_from=0;
         }
     }
     if(h->hero_focus&&r->active->hero_count>1){
@@ -439,29 +520,43 @@ static void hero(RhRuntime *r,uint32_t now){
             (void)rh_art_request(r->art,first(next->backdrop,next->poster),1,2);
         }
     }
-    float y=rh_dynamic_hero_y(g,h->scroll_y);
-    float slide=-y*NV_DIN_ARTE_H/g->height;
+    RhGeometryVariant variant={0};variant.mobile=r->session.config.mobile;variant.stage_split=r->session.stage_split;
+    int compact=r->session.config.mobile&&g->height>g->width;
+    float y=fminf(0,-(h->scroll_y+rh_dynamic_variant_hero_push(g,&variant)));
+    float text_h=compact?600:NV_DIN_HERO_H,art_h=compact?600:g->height;
+    float slide=-y;
     float t=anim_clamp((slide-NV_DIN_ARTE_FADE_A)/(NV_DIN_ARTE_FADE_B-NV_DIN_ARTE_FADE_A),0,1);
     float artAlpha=1-t*t*(3-2*t),copyAlpha=anim_clamp(1-slide/320.f,0,1);
-    if(y+g->height<=0||artAlpha<=.001f)return;
-    const RhServiceCard *c=&r->active->heroes[r->hero];
-    RhCardRect bg={0,y,g->width,g->height};float fade=1;
-    if(r->hero_previous>=0&&r->hero_previous<r->active->hero_count&&r->hero_previous!=r->hero){
-        fade=r->session.config.reduced?1:fminf(1,(now-r->hero_fade_since)/NV_HERO_FADE_MS);
-        if(fade<1){const RhServiceCard *p=&r->active->heroes[r->hero_previous];artwork(r,first(p->backdrop,p->poster),bg,1,4,artAlpha,1,0);}
-        else r->hero_previous=-1;
+    if(y+art_h<=0||artAlpha<=.001f)return;
+    int n=r->active->hero_count,current=r->hero,previous=r->hero_previous;
+    float dAnt=0,dAtu=0,fade=1;int sliding=0;
+    if(r->pointer_down&&r->pointer_moved&&r->pointer_scroll==RH_SCROLL_HERO&&n>1){
+        float d=anim_clamp(r->pointer_hero_dx/g->width,-1,1);
+        int dir=d<0?1:-1;previous=current;current=(current+n+dir)%n;
+        dAnt=d;dAtu=dir+d;sliding=1;
+    }else if(previous>=0&&previous<n&&previous!=current){
+        if(r->hero_slide_dir){
+            float time=r->session.config.reduced?1:fminf(1,(now-r->hero_fade_since)/RH_HERO_DESLIZA_MS);
+            float p=anim_mistura(r->hero_slide_from,1,anim_saida(time));
+            if(time<1){dAnt=-r->hero_slide_dir*p;dAtu=r->hero_slide_dir*(1-p);sliding=1;}
+            else r->hero_previous=-1;
+        }else{
+            fade=r->session.config.reduced?1:fminf(1,(now-r->hero_fade_since)/NV_HERO_FADE_MS);
+            if(fade>=1)r->hero_previous=-1;
+        }
     }
-    artwork(r,first(c->backdrop,c->poster),bg,1,4,fade*artAlpha,1,0);
-    if(h->hero_focus&&!r->clock_focus)video_draw(r,c,bg,0,fade*artAlpha);
-    RhArtTexture logo=rh_art_request(r->art,c->logo,0,4);
-    if(logo.tex){
-        float lh=NV_DIN_LOGO_H,lw=lh*logo.w/logo.h;
-        if(lw>NV_DIN_LOGO_MAX_W){lh*=NV_DIN_LOGO_MAX_W/lw;lw=NV_DIN_LOGO_MAX_W;}
-        RhGlDraw d=draw((RhCardRect){g->content_x,y+g->height*.64f,lw,lh},GFX_ARTE,copyAlpha,0);
-        d.texture=logo.tex;d.texture_aspect=logo.w/(float)logo.h;(void)rh_gl_draw(&r->gl,&d);
-    }else label(r,c->title,TXT_TITULO1,g->content_x,y+g->height*.67f,g->content_right-g->content_x,copyAlpha);
-    label(r,c->meta,TXT_HERO_META,g->content_x,y+g->height*.80f,g->content_right-g->content_x,copyAlpha);
-    for(int i=0;i<r->active->hero_count;i++)solid(r,(RhCardRect){g->content_x+i*24,y+g->height*.89f,9,9},5,i==r->hero?1:.4f,copyAlpha);
+    RhCardRect bg={0,y,g->width,art_h};
+    if(previous>=0&&previous<n&&(sliding||fade<1)){
+        RhCardRect old=bg;old.x=dAnt*bg.w;hero_art(r,&r->active->heroes[previous],old,artAlpha,text_h);
+    }
+    bg.x=dAtu*bg.w;
+    const RhServiceCard *c=&r->active->heroes[current];
+    hero_art(r,c,bg,artAlpha*(sliding?1:fade),text_h);
+    if(h->hero_focus&&!r->clock_focus&&!sliding)video_draw(r,c,bg,0,fade*artAlpha);
+    if(copyAlpha<=.004f)return;
+    if(sliding&&previous>=0&&previous<n)hero_copy_draw(r,&r->active->heroes[previous],g->content_x+dAnt*bg.w,y,text_h,copyAlpha,compact,0);
+    RhHeroCopy copy=hero_copy_draw(r,c,g->content_x+dAtu*bg.w,y,text_h,copyAlpha,compact,!sliding);
+    if(h->hero_focus&&!sliding)hero_points(r,g->width-g->content_x,copy.action+NV_HERO_BOTAO_COMPACTO_H*.5f,n,current,copyAlpha);
 }
 void rh_runtime_menu_mask(RhRuntime *r,int mask){if(r){r->menu_mask=mask&127;if(!(r->menu_mask&(1<<r->menu_index)))r->menu_index=0;}}
 static void menu_open(RhRuntime *r){r->menu_open=1;r->menu_index=0;r->clock_focus=0;}
@@ -707,7 +802,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
             int row=-1;for(int i=0;i<r->active->count;i++)if(!strcmp(scroll_key,r->active->rows[i].key)){row=i;break;}
             if(row<0){r->pointer_down=0;r->pointer_inertia=0;}else r->pointer_scroll=row;
         }
-        r->hero=0;r->hero_pending=r->hero_previous=-1;
+        r->hero=0;r->hero_pending=r->hero_previous=-1;r->hero_slide_dir=0;
         for(int i=0;i<r->active->hero_count;i++)if(!strcmp(hero_id,r->active->heroes[i].id)&&!strcmp(hero_type,r->active->heroes[i].type)){r->hero=i;break;}
         memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_year,0,sizeof r->timeline_year);
         identity(r,r->active->epoch,r->active->revision);out->epoch=r->active->epoch;out->revision=r->active->revision;

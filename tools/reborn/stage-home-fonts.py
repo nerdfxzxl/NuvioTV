@@ -51,6 +51,8 @@ icons = {
     "menu_agenda.png": "b3a91a3eab6d703df6238f34dbe47cbd265799e9",
     "menu_settings.png": "800779424ed30db480fb917630f6798fcdf586fa",
     "menu_search.png": "a1a324331f2dfbfd864bb682d0445a44cbf81858",
+    "pl_chevron-left.png": "598fd4db21e021d3035cbe00484562896d9bea15",
+    "pl_chevron-right.png": "5b41353a795a966f8e5cbd42e5ba20b1b5fca967",
 }
 icon_dir = out.parent / "icons"
 icon_dir.mkdir(parents=True, exist_ok=True)

@@ -33,7 +33,9 @@ internal class NativeHomeArtwork(
         "9d8d097db1ba9f439e1a6b284b1829e865a8db82000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_library.png",
         "b3a91a3eab6d703df6238f34dbe47cbd265799e9000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_agenda.png",
         "800779424ed30db480fb917630f6798fcdf586fa000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_settings.png",
-        "a1a324331f2dfbfd864bb682d0445a44cbf81858000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_search.png"
+        "a1a324331f2dfbfd864bb682d0445a44cbf81858000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_search.png",
+        "598fd4db21e021d3035cbe00484562896d9bea15000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_chevron-left.png",
+        "5b41353a795a966f8e5cbd42e5ba20b1b5fca967000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_chevron-right.png"
     )
     private fun resolveUrl(e:Long,r:Long,key:String):String?=icons[key] ?: profileArt?.takeIf { it.first==key }?.second ?: resolve(e,r,key)
     fun close(){job.cancel()}
