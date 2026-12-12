@@ -4,6 +4,7 @@
 #include "special_geometry.h"
 #include "sidebar_legacy.h"
 #include "hero_legacy.h"
+#include "context_legacy.h"
 #include <stdio.h>
 #include <time.h>
 #include <SDL_ttf.h>
@@ -34,6 +35,8 @@ struct RhRuntime {
     int menu_open,menu_index,menu_mask; float menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_focus[7];
     char profile_name[160],profile_avatar[65]; unsigned profile_color;
     int host_hold;uint32_t host_hold_since,hold_fade_since;float hold_fade;
+    int ctx_open,ctx_row,ctx_col,ctx_focus,cw_manual;
+    float ctx_alpha,ctx_focus_a[8];char ctx_key[65],ctx_id[65],ctx_type[65];RhCardRect ctx_anchor;
     int hit_count,focus_row,focus_col,preview_row,preview_col;
     GLuint video_texture;float video_matrix[16],video_aspect;char video_token[65];int video_ready;
     int pointer_down,pointer_moved,pointer_long,pointer_target,pointer_scroll,pointer_axis;
@@ -93,6 +96,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
     r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=0;
     memset(r->menu_focus,0,sizeof r->menu_focus);r->host_hold=0;r->hold_fade=0;
+    r->ctx_open=0;r->ctx_alpha=0;
     r->video_token[0]=0;r->video_texture=0;r->video_ready=0;
     memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);
     memset(&r->gesture,0,sizeof r->gesture);
@@ -558,7 +562,7 @@ static void hero(RhRuntime *r,uint32_t now){
     RhHeroCopy copy=hero_copy_draw(r,c,g->content_x+dAtu*bg.w,y,text_h,copyAlpha,compact,!sliding);
     if(h->hero_focus&&!sliding)hero_points(r,g->width-g->content_x,copy.action+NV_HERO_BOTAO_COMPACTO_H*.5f,n,current,copyAlpha);
 }
-void rh_runtime_menu_mask(RhRuntime *r,int mask){if(r){r->menu_mask=mask&127;if(!(r->menu_mask&(1<<r->menu_index)))r->menu_index=0;}}
+void rh_runtime_menu_mask(RhRuntime *r,int mask){if(r){r->cw_manual=!!(mask&128);r->menu_mask=mask&127;if(!(r->menu_mask&(1<<r->menu_index)))r->menu_index=0;}}
 static void menu_open(RhRuntime *r){r->menu_open=1;r->menu_index=0;r->clock_focus=0;}
 static int menu_select(RhRuntime *r,int id){
     if(!r->active||id<0||id>6||!(r->menu_mask&(1<<id)))return 0;
@@ -689,6 +693,135 @@ static void menu_draw(RhRuntime *r){
     }
     rh_gl_unclip();
 }
+/* Native context island: real framebuffer glass, original Legacy geometry,
+ * stable card identity across catalog publication; Android owns actual actions. */
+enum {CTX_DETAILS,CTX_TITLE_OPTIONS,CTX_ROW_STYLE,CTX_RESUME,CTX_RESTART,CTX_STREAM,CTX_WATCHED};
+static int context_valid(RhRuntime *r){
+    return r->active&&r->ctx_row>=0&&r->ctx_row<r->active->count&&r->ctx_col>=0&&r->ctx_col<r->active->rows[r->ctx_row].count;
+}
+static void context_anchor(RhRuntime *r){
+    if(!context_valid(r))return;
+    for(int i=r->hit_count-1;i>=0;i--)if(r->hits[i].row==r->ctx_row&&r->hits[i].col==r->ctx_col){
+        r->ctx_anchor=r->hits[i].rect;return;
+    }
+}
+static void context_hit(RhRuntime *r,RhCardRect q,int col){
+    if(r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-5;r->hits[k].col=col;}
+}
+static void context_close(RhRuntime *r){r->ctx_open=0;r->ctx_alpha=0;r->preview_row=-3;}
+static int context_open(RhRuntime *r,int row,int col){
+    if(!r->active||row<0||row>=r->active->count||col<0||col>=r->active->rows[row].count)return 0;
+    const RhServiceRow *s=&r->active->rows[row];
+    if(s->kind==RH_ROW_LOADING)return 0;
+    r->ctx_row=row;r->ctx_col=col;r->ctx_open=1;r->ctx_focus=0;r->ctx_alpha=0;
+    snprintf(r->ctx_key,sizeof r->ctx_key,"%s",s->key);
+    snprintf(r->ctx_id,sizeof r->ctx_id,"%s",s->cards[col].id);
+    snprintf(r->ctx_type,sizeof r->ctx_type,"%s",s->cards[col].type);
+    const RhGeometry *g=&r->session.config.geometry;
+    r->ctx_anchor=(RhCardRect){g->content_x,g->height*.3f,0,0};context_anchor(r);
+    memset(r->ctx_focus_a,0,sizeof r->ctx_focus_a);
+    r->menu_open=r->clock_focus=r->pointer_inertia=0;r->preview_row=-3;return 1;
+}
+static void context_rebind(RhRuntime *r){
+    if(!r->ctx_open)return;
+    int row=-1,col=-1;
+    for(int i=0;i<r->active->count;i++)if(!strcmp(r->ctx_key,r->active->rows[i].key)){row=i;break;}
+    if(row>=0)for(int i=0;i<r->active->rows[row].count;i++){
+        const RhServiceCard *c=&r->active->rows[row].cards[i];
+        if(!strcmp(r->ctx_id,c->id)&&!strcmp(r->ctx_type,c->type)){col=i;break;}
+    }
+    if(row<0||col<0){context_close(r);return;}
+    r->ctx_row=row;r->ctx_col=col;
+}
+static int context_options(RhRuntime *r,int ops[8]){
+    if(!context_valid(r))return 0;
+    const RhServiceRow *s=&r->active->rows[r->ctx_row];int n=0;
+    if(s->kind==RH_ROW_CONTINUE||s->kind==RH_ROW_UPCOMING){
+        ops[n++]=CTX_RESUME;ops[n++]=CTX_RESTART;ops[n++]=CTX_DETAILS;
+        if(r->cw_manual)ops[n++]=CTX_STREAM;
+        ops[n++]=CTX_WATCHED;
+    }else{
+        ops[n++]=CTX_DETAILS;
+        if(s->kind==RH_ROW_CATALOG)ops[n++]=CTX_TITLE_OPTIONS;
+        ops[n++]=CTX_ROW_STYLE;
+    }
+    return n;
+}
+static int context_activate(RhRuntime *r,int held){
+    if(!context_valid(r)){context_close(r);return 0;}
+    if(held)return 0;
+    int ops[8],n=context_options(r,ops);
+    if(r->ctx_focus<0||r->ctx_focus>=n)return 0;
+    int op=ops[r->ctx_focus],row=r->ctx_row,col=r->ctx_col;
+    const RhServiceRow *s=&r->active->rows[row];context_close(r);
+    if(s->kind==RH_ROW_CONTINUE||s->kind==RH_ROW_UPCOMING){
+        int sub=op==CTX_RESUME?0:op==CTX_RESTART?1:op==CTX_DETAILS?2:op==CTX_STREAM?3:4;
+        return rh_runtime_request(r,RH_ACTION_CW_OPTION,row,col*8+sub);
+    }
+    int kind=op==CTX_ROW_STYLE?RH_ACTION_STYLE:op==CTX_TITLE_OPTIONS?RH_ACTION_LONG:s->kind==RH_ROW_FOLDER?RH_ACTION_FOLDER:RH_ACTION_OPEN;
+    return rh_runtime_request(r,kind,row,col);
+}
+static RhHomeAction context_key(RhRuntime *r,RhHomeKey key,int down){
+    if(!down)return RH_HOME_NONE;
+    if(key==RH_NAV_BACK){context_close(r);return RH_HOME_MOVED;}
+    if(key==RH_NAV_UP||key==RH_NAV_DOWN){
+        int ops[8],n=context_options(r,ops),next=r->ctx_focus+(key==RH_NAV_UP?-1:1);
+        if(next>=0&&next<n)r->ctx_focus=next;
+        return RH_HOME_MOVED;
+    }
+    return RH_HOME_NONE;
+}
+static int context_touch(RhRuntime *r,int index,int held){
+    if(index==-1){if(!held)context_close(r);return 1;}
+    if(index<0||held)return 0;
+    r->ctx_focus=index;return context_activate(r,0);
+}
+static void context_icon(RhRuntime *r,int icon,RhCardRect q,float ink,float a){
+    RhArtTexture t=rh_art_request(r->art,rh_ctx_icons[icon],0,5);if(!t.tex)return;
+    RhGlDraw d=draw(q,GFX_MARCA,a,0);d.texture=t.tex;d.color[0]=d.color[1]=d.color[2]=ink;(void)rh_gl_draw(&r->gl,&d);
+}
+static void context_ink(RhRuntime *r,const char *value,TxtEstilo style,float x,float cy,float width,unsigned rgb,float a){
+    if(width<=0||!value||!*value)return;
+    RhTextLine l=rh_text_line(r->text,style,value,1,rgb);if(!l.tex)return;
+    rh_gl_clip(&r->gl,x,cy-l.h*.5f,width,l.h);
+    (void)rh_text_draw(r->text,l,x,cy-l.h*.5f,a);rh_gl_unclip();
+}
+static void context_glass(RhRuntime *r,RhCardRect q,float radius,float a){
+    if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,radius,.62f,a,0,1))solid(r,q,radius,.075f,.98f*a);
+}
+static void context_draw(RhRuntime *r){
+    if(!r->ctx_open||!context_valid(r))return;
+    const RhGeometry *g=&r->session.config.geometry;
+    const RhServiceCard *c=&r->active->rows[r->ctx_row].cards[r->ctx_col];
+    int reduced=r->session.config.reduced;float dt=r->frame_dt;
+    r->ctx_alpha=reduced?1:anim_mola(r->ctx_alpha,1,dt,NV_MOLA_TELA);float a=r->ctx_alpha;
+    context_anchor(r);
+    int ops[8],n=context_options(r,ops);
+    static const char *names[]={"Go to details","Title options","Row style","Resume","Start from beginning","Choose stream","Mark as watched"};
+    static const int icons[]={0,3,1,4,6,5,2};
+    float w=RH_CTX_W;
+    for(int i=0;i<n;i++){
+        RhTextLine l=rh_text_line(r->text,TXT_PG_ROTULO,names[ops[i]],1,0xf3f2ef);
+        w=fmaxf(w,l.w+2*RH_CTX_PAD+84);
+    }
+    w=fminf(w,600);float h=2*RH_CTX_PAD+RH_CTX_HEADER+n*(RH_CTX_LINE+RH_CTX_GAP);
+    RhCardRect q=rh_ctx_rect(r->ctx_anchor,g->width,g->height,w,h,RH_CTX_SIDE);
+    float line=fminf(RH_CTX_LINE,(q.h-2*RH_CTX_PAD-RH_CTX_HEADER)/fmaxf(1,n)-RH_CTX_GAP);
+    if(line<16)return;
+    solid(r,(RhCardRect){0,0,g->width,g->height},0,0,.5f*a);
+    context_glass(r,q,RH_CTX_RADIUS,a);
+    context_hit(r,(RhCardRect){0,0,g->width,g->height},-1);context_hit(r,q,-2);
+    context_ink(r,c->title,TXT_ILHA_NOME,q.x+34,q.y+RH_CTX_PAD+26,q.w-68,0xf3f2ef,a);
+    context_ink(r,c->meta,TXT_ILHA_APOIO,q.x+34,q.y+RH_CTX_PAD+57,q.w-68,0xf3f2ef,.62f*a);
+    for(int i=0;i<n;i++){
+        RhCardRect p={q.x+RH_CTX_PAD,q.y+RH_CTX_PAD+RH_CTX_HEADER+RH_CTX_GAP+i*(line+RH_CTX_GAP),q.w-2*RH_CTX_PAD,line};
+        float f=r->ctx_focus_a[i]=reduced?(i==r->ctx_focus):anim_mola(r->ctx_focus_a[i],i==r->ctx_focus,dt,NV_MOLA_FOCO);
+        if(f>.01f)solid(r,p,p.h*.5f,1,.14f*f*a);
+        float lum=(.72f+.28f*f)*a;
+        context_icon(r,icons[ops[i]],(RhCardRect){p.x+20,p.y+(p.h-24)*.5f,24,24},.95f,lum);
+        context_ink(r,names[ops[i]],TXT_PG_ROTULO,p.x+62,p.y+p.h*.5f,p.w-82,0xf3f2ef,lum);context_hit(r,p,i);
+    }
+}
 float rh_runtime_hold_progress(RhRuntime *r,uint32_t now){
     if(!r)return 0;
     if(r->host_hold)return anim_clamp((float)(now-r->host_hold_since)/NV_HOLD_MS,0,1);
@@ -724,7 +857,7 @@ static void clock_draw(RhRuntime *r){
         (void)rh_gl_draw(&r->gl,&fill);rh_gl_unclip();
     }
     (void)rh_text_draw(r->text,line,q.x+(w-line.w)*.5f,q.y+(h-line.h)*.5f,1);
-    if(r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-3;r->hits[k].col=0;}
+    if(!r->ctx_open&&r->hit_count<512){int k=r->hit_count++;r->hits[k].rect=q;r->hits[k].row=-3;r->hits[k].col=0;}
 }
 static void gesture_emit(void *user,RhKey key,int down,int repeat);
 static int hit(RhRuntime *r,float x,float y,int *row,int *col){
@@ -742,6 +875,8 @@ static int pointer_activate(RhRuntime *r,int held){
     int row,col;
     if(!r->active||r->pointer_revision!=r->active->revision||!r->pointer_target||
        !hit(r,r->pointer_last_x,r->pointer_last_y,&row,&col)||row!=r->pointer_row||col!=r->pointer_col)return 0;
+    if(row==-5)return context_touch(r,col,held);
+    if(r->ctx_open)return 0;
     if(row==-4){if(held)return 0;if(col==-1){menu_open(r);return 1;}if(col==-2){r->menu_open=0;return 1;}return menu_select(r,col);}
     if(row==-3){r->menu_open=0;r->clock_focus=1;return rh_runtime_activate(r,held);}
     if(r->menu_open){r->menu_open=0;return 1;}
@@ -770,7 +905,7 @@ static void send_focus(RhRuntime *r){
     /* Preview ownership is separate from the expansion animation. Only
      * an eligible current title may acquire the shared trailer decoder. */
     int pr=-2,pc=-1;
-    if(!r->clock_focus&&!r->menu_open&&!r->pointer_down&&!r->pointer_inertia){
+    if(!r->ctx_open&&!r->clock_focus&&!r->menu_open&&!r->pointer_down&&!r->pointer_inertia){
         if(row<0&&r->active->hero_count>0){pr=-1;pc=col;}
         else if(row>=0&&row<r->active->count&&col>=0&&col<r->active->rows[row].count&&r->active->rows[row].kind==RH_ROW_CATALOG){
             const RhGeometry *g=&r->session.config.geometry;
@@ -806,6 +941,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
         for(int i=0;i<r->active->hero_count;i++)if(!strcmp(hero_id,r->active->heroes[i].id)&&!strcmp(hero_type,r->active->heroes[i].type)){r->hero=i;break;}
         memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_year,0,sizeof r->timeline_year);
         identity(r,r->active->epoch,r->active->revision);out->epoch=r->active->epoch;out->revision=r->active->revision;
+        context_rebind(r);
         r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;memset(r->rank_requested,0,sizeof r->rank_requested);memset(r->rank_ready,0,sizeof r->rank_ready);memset(r->load_requested,0,sizeof r->load_requested);memset(r->more_requested,0,sizeof r->more_requested);
     }
     const RhGeometry *g=&r->session.config.geometry;
@@ -816,12 +952,13 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
     if(r->active){
         hero(r,now);RhRenderSink sink={row_sink,card_sink};
         rh_render_frame(&r->session,now,fminf(.05f,fmaxf(0,dt)),&sink,r);
-        menu_draw(r);clock_draw(r);send_focus(r);
+        menu_draw(r);context_draw(r);clock_draw(r);send_focus(r);
     }
     out->draws=r->gl.draws;return glGetError()==GL_NO_ERROR;
 }
 RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int menu_top){
     if(!r||!r->active||key<RH_NAV_LEFT||key>RH_NAV_BACK)return RH_HOME_NONE;
+    if(r->ctx_open)return context_key(r,key,down);
     if(!down){rh_render_release(&r->session,key);return RH_HOME_NONE;}
     r->pointer_inertia=0;r->pointer_down=0;
     if(r->menu_open){
@@ -853,6 +990,7 @@ int rh_runtime_request(RhRuntime *r,int kind,int row,int col){
 int rh_runtime_activate(RhRuntime *r,int long_press){
     if(!r||!r->active)return 0;
     r->session.user_interacted=1;
+    if(r->ctx_open)return context_activate(r,long_press);
     if(r->menu_open)return long_press?0:menu_select(r,r->menu_index);
     if(r->clock_focus){
         if(long_press)return 0;
@@ -867,8 +1005,8 @@ int rh_runtime_activate(RhRuntime *r,int long_press){
     const RhServiceRow *s=&r->active->rows[row];
     if(!long_press&&r->session.rows[row].stacked&&rh_render_stack_open(&r->session,row))return 1;
     if(col==s->count&&r->active->home_rows[row].view_all)return long_press?0:rh_runtime_request(r,RH_ACTION_SEE_ALL,row,col);
-    return rh_runtime_request(r,long_press?(s->kind==RH_ROW_CATALOG||s->kind==RH_ROW_FOLDER?RH_ACTION_STYLE:RH_ACTION_LONG):
-        s->kind==RH_ROW_FOLDER?RH_ACTION_FOLDER:
+    if(long_press)return context_open(r,row,col);
+    return rh_runtime_request(r,s->kind==RH_ROW_FOLDER?RH_ACTION_FOLDER:
         s->kind==RH_ROW_CONTINUE||s->kind==RH_ROW_UPCOMING?RH_ACTION_CONTINUE:RH_ACTION_OPEN,row,col);
 }
 
@@ -890,6 +1028,10 @@ static void gesture_emit(void *user,RhKey key,int down,int repeat){
 static void pointer_move(RhRuntime *r,float x,float y,uint32_t now){
     if(r->pointer_long)return;
     float dx=x-r->pointer_x,dy=y-r->pointer_y;
+    if(r->ctx_open){
+        if(dx*dx+dy*dy>32.f*32.f)r->pointer_moved=1;
+        r->pointer_last_x=x;r->pointer_last_y=y;return;
+    }
     if(!r->pointer_moved&&dx*dx+dy*dy>32.f*32.f){
         r->pointer_moved=1;r->pointer_axis=fabsf(dy)>=fabsf(dx);
         r->pointer_scroll=rh_render_touch_begin(&r->session,r->pointer_axis,r->pointer_x,r->pointer_y);
@@ -947,7 +1089,7 @@ void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,flo
 }
 void rh_runtime_top(RhRuntime *r){
     if(!r||!r->active)return;
-    rh_runtime_cancel_input(r);rh_render_touch_clear(&r->session);
+    context_close(r);rh_runtime_cancel_input(r);rh_render_touch_clear(&r->session);
     r->session.user_interacted=1;
     RhHomeSession *h=&r->session.home;h->focus.fileira=h->focus.coluna=0;
     h->hero_focus=r->active->home.hero_available;

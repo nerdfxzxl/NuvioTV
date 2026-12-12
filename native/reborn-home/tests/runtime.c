@@ -3,6 +3,7 @@
 #include "runtime/special_geometry.h"
 #include "runtime/sidebar_legacy.h"
 #include "runtime/hero_legacy.h"
+#include "runtime/context_legacy.h"
 #include <math.h>
 #include <EGL/egl.h>
 #include <SDL.h>
@@ -37,6 +38,8 @@ int main(int argc,char **argv){
     assert(copy.action==902&&copy.synopsis==790&&copy.secondary==750&&copy.meta==708&&copy.logo==518);
     float ys[7];assert(rh_tv_layout(63,ys)==608.f&&ys[0]==120&&ys[5]==199&&ys[4]==515);
     assert(rh_tv_move(63,0,1)==5&&rh_tv_move(63,5,1)==1&&rh_tv_move(63,0,-1)==0);
+    RhCardRect opt=rh_ctx_rect((RhCardRect){400,200,200,300},1920,1080,420,400,30);
+    assert(opt.x==630&&opt.y==150&&opt.w==420&&opt.h==400);
     assert(argc==2);
     FILE *f=fopen(argv[1],"rb");assert(f&&!fseek(f,0,SEEK_END));
     long n=ftell(f);assert(n>0&&n<RH_WIRE_MAX);rewind(f);
@@ -73,6 +76,11 @@ int main(int argc,char **argv){
     assert(rh_runtime_activate(r,0)&&actions==before+1&&last.kind==RH_ACTION_HERO&&last.epoch==7&&last.revision==1);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_CONTINUE);
+    before=actions;assert(rh_runtime_activate(r,1)&&actions==before);
+    assert(rh_runtime_frame(r,320,180,19000,.016f,&frame));
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_CW_OPTION&&last.col==2);
     assert(rh_runtime_request(r,RH_ACTION_LOAD,2,-1)&&last.kind==RH_ACTION_LOAD);
     assert(!rh_runtime_request(r,RH_ACTION_OPEN,2,0));
     assert(rh_runtime_frame(r,320,180,20000,.016f,&frame)&&frame.draws>0);

@@ -27,6 +27,9 @@ int main(int argc,char **argv){
     assert(rh_catalog_action(active,RH_ACTION_SEE_ALL,1,5,&a));
     assert(!rh_catalog_action(active,RH_ACTION_OPEN,1,5,&a));
     assert(rh_catalog_action(active,RH_ACTION_HERO,-1,0,&a));
+    assert(rh_catalog_action(active,RH_ACTION_CW_OPTION,0,2,&a));
+    assert(!rh_catalog_action(active,RH_ACTION_CW_OPTION,0,8,&a));
+    assert(!rh_catalog_action(active,RH_ACTION_CW_OPTION,1,2,&a));
     assert(rh_catalog_decode(b,(size_t)n,&c));assert(!rh_mailbox_offer(&box,c));
     assert(rh_render_key(&session,RH_NAV_DOWN,0,0)==RH_HOME_MOVED);
     assert(rh_mailbox_begin(&box,8));

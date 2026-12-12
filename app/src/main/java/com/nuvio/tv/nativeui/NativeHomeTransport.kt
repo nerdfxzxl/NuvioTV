@@ -54,7 +54,7 @@ internal class NativeArtworkTokens(private val epoch: Long) {
 }
 internal enum class NativeRowKind { CATALOG, CONTINUE, UPCOMING, FOLDER, LOADING }
 internal enum class NativeActionKind(val wire: Int) {
-    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11), PREVIEW(12)
+    OPEN(1), LONG(2), FOCUS(3), LOAD(4), MORE(5), HERO(6), FOLDER(7), CONTINUE(8), SEE_ALL(9), STYLE(10), HOST(11), PREVIEW(12), CW_OPTION(14)
 }
 internal data class NativeAction(val epoch: Long, val revision: Long, val kind: NativeActionKind, val row: Int, val col: Int)
 internal data class NativeCard<T>(

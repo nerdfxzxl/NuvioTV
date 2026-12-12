@@ -35,7 +35,14 @@ internal class NativeHomeArtwork(
         "800779424ed30db480fb917630f6798fcdf586fa000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_settings.png",
         "a1a324331f2dfbfd864bb682d0445a44cbf81858000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_search.png",
         "598fd4db21e021d3035cbe00484562896d9bea15000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_chevron-left.png",
-        "5b41353a795a966f8e5cbd42e5ba20b1b5fca967000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_chevron-right.png"
+        "5b41353a795a966f8e5cbd42e5ba20b1b5fca967000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_chevron-right.png",
+        "d91648e473fde3e03ab89207d830adcf2daada47000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_info.png",
+        "4b9edf7df92529802392be48140baeff2742e910000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_rows-3.png",
+        "5cb8354be8a31d5337badb6a694cccf7a7461ce0000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_eye.png",
+        "d92df7f15abd4422b66856530b533b88e2bace9e000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_ellipsis.png",
+        "b7d6956b27001a240a39cd352059073f44327d78000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_play.png",
+        "64c83784a91abb4a4f1f721d37965a2467f78e54000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_list.png",
+        "a1849f849b5e7461b5656753cde43a5f08511799000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_rotate-ccw.png"
     )
     private fun resolveUrl(e:Long,r:Long,key:String):String?=icons[key] ?: profileArt?.takeIf { it.first==key }?.second ?: resolve(e,r,key)
     fun close(){job.cancel()}

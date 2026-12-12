@@ -25,7 +25,7 @@ typedef struct {
     RhItemIdentity *identities;
     RhHomeSnapshot home;
 } RhServiceCatalog;
-typedef enum {RH_ACTION_OPEN=1,RH_ACTION_LONG=2,RH_ACTION_FOCUS=3,RH_ACTION_LOAD=4,RH_ACTION_MORE=5,RH_ACTION_HERO=6,RH_ACTION_FOLDER=7,RH_ACTION_CONTINUE=8,RH_ACTION_SEE_ALL=9,RH_ACTION_STYLE=10,RH_ACTION_HOST=11,RH_ACTION_PREVIEW=12} RhServiceActionKind;
+typedef enum {RH_ACTION_OPEN=1,RH_ACTION_LONG=2,RH_ACTION_FOCUS=3,RH_ACTION_LOAD=4,RH_ACTION_MORE=5,RH_ACTION_HERO=6,RH_ACTION_FOLDER=7,RH_ACTION_CONTINUE=8,RH_ACTION_SEE_ALL=9,RH_ACTION_STYLE=10,RH_ACTION_HOST=11,RH_ACTION_PREVIEW=12,RH_ACTION_CW_OPTION=14} RhServiceActionKind;
 typedef struct {uint64_t epoch,revision;int kind,row,col;} RhServiceAction;
 int rh_catalog_decode(const void *data,size_t len,RhServiceCatalog **out);
 void rh_catalog_free(RhServiceCatalog *c);

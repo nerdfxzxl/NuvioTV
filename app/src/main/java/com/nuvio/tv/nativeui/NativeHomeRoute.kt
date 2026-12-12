@@ -109,6 +109,20 @@ internal fun NativeHomeRoute(
                 when(a.kind){
                     NativeActionKind.HOST -> if(a.col in 100..106)hostCommand(a.col-100) else if(a.col==3)hostCommand(2)
                     NativeActionKind.PREVIEW -> preview=service.preview(a)
+                    NativeActionKind.CW_OPTION -> {
+                        val item=(service.row(a)?.cards?.getOrNull(a.col/8)?.target as? NativeTarget.Continue)?.item
+                        if(item!=null&&a.col>=0)when(a.col%8){
+                            0 -> onContinueWatchingClick(item)
+                            1 -> onContinueWatchingStartFromBeginning(item)
+                            2 -> when(item){
+                                is ContinueWatchingItem.InProgress -> onNavigateToDetail(item.progress.contentId,item.progress.contentType,item.progress.addonBaseUrl.orEmpty())
+                                is ContinueWatchingItem.NextUp -> onNavigateToDetail(item.info.contentId,item.info.contentType,"")
+                            }
+                            3 -> if(showContinueWatchingManualPlayOption)onContinueWatchingPlayManually(item)
+                            4 -> viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item))
+                            else -> Unit
+                        }
+                    }
                     NativeActionKind.STYLE -> service.row(a)?.let { row ->
                         styleTarget=NativeStyleTarget(row.key,row.title,row.style,row.cards.getOrNull(a.col)?.target)
                     }
@@ -140,7 +154,7 @@ internal fun NativeHomeRoute(
                 expand=uiState.focusedPosterBackdropExpandEnabled,instant=instantFocus,
                 focusBorder=true)
         }
-        SideEffect { surface.configure(configuration);surface.menuMask(menuMask);surface.profile(profileInfo) }
+        SideEffect { surface.configure(configuration);surface.menuMask(menuMask or (if(showContinueWatchingManualPlayOption)128 else 0));surface.profile(profileInfo) }
         DisposableEffect(owner,surface){
             fun sync(){resumed=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED);surface.setForeground(resumed)}
             val observer=LifecycleEventObserver { _,_->sync() }

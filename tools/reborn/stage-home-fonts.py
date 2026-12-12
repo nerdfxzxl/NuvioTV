@@ -53,6 +53,13 @@ icons = {
     "menu_search.png": "a1a324331f2dfbfd864bb682d0445a44cbf81858",
     "pl_chevron-left.png": "598fd4db21e021d3035cbe00484562896d9bea15",
     "pl_chevron-right.png": "5b41353a795a966f8e5cbd42e5ba20b1b5fca967",
+    "aj_info.png": "d91648e473fde3e03ab89207d830adcf2daada47",
+    "aj_rows-3.png": "4b9edf7df92529802392be48140baeff2742e910",
+    "aj_eye.png": "5cb8354be8a31d5337badb6a694cccf7a7461ce0",
+    "aj_ellipsis.png": "d92df7f15abd4422b66856530b533b88e2bace9e",
+    "aj_play.png": "b7d6956b27001a240a39cd352059073f44327d78",
+    "pl_list.png": "64c83784a91abb4a4f1f721d37965a2467f78e54",
+    "pl_rotate-ccw.png": "a1849f849b5e7461b5656753cde43a5f08511799",
 }
 icon_dir = out.parent / "icons"
 icon_dir.mkdir(parents=True, exist_ok=True)
