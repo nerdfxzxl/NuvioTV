@@ -17,7 +17,7 @@ internal sealed interface NativeRowTarget {
 }
 
 internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
-    styles: Map<String,NativeStyle> = emptyMap(), sortMode:ContinueWatchingSortMode=ContinueWatchingSortMode.DEFAULT): NativeSnapshot<NativeTarget,NativeRowTarget> {
+    styles: Map<String,NativeStyle> = emptyMap(), sortMode:ContinueWatchingSortMode=ContinueWatchingSortMode.DEFAULT,extras:NativeHomeExtras=NativeHomeExtras()): NativeSnapshot<NativeTarget,NativeRowTarget> {
     val art=NativeArtworkTokens(epoch)
     fun flags(item:MetaPreview):Int {
         val key=homeItemStatusKey(item.id,item.apiType)
@@ -105,7 +105,10 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         }
     }
     val heroes=if(state.heroSectionEnabled) state.heroItems.distinctBy { it.apiType to it.id }.take(6).map { title(it,"") } else emptyList()
-    return NativeSnapshot(epoch,revision,rows,heroes,art,streaming=streaming)
+    val guide=extras.channels.take(384).map { c ->
+        title(c.item,c.base).let { it.copy(id=opaque("guide|"+c.base+"|"+c.item.id),meta=c.source) }
+    }
+    return NativeSnapshot(epoch,revision,rows,heroes,art,streaming=streaming,guideState=extras.guideState,guide=guide,stats=extras.stats)
 }
 
 /** Keep host sort policy (including split/unreleased items), but resolve

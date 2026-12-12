@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 
-// Wire version RBH7. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
+// Wire version RBH8. Native receives all per-style sizes. Native receives only presentation data and opaque tokens.
 internal const val MAX_NATIVE_ROWS = 248
 internal const val MAX_NATIVE_ITEMS = 10000
 internal const val MAX_NATIVE_WIRE = 16 * 1024 * 1024
@@ -73,19 +73,26 @@ internal sealed interface NativeResolved<out T, out R> {
     data class Card<T>(val target: T) : NativeResolved<T, Nothing>
     data class Row<R>(val target: R) : NativeResolved<Nothing, R>
 }
+internal data class NativeStats(
+    val state:Int=0,val month:String="",val movies:Int=0,val episodes:Int=0,val shows:Int=0,
+    val activeDays:Int=0,val days:List<Int> = emptyList(),val recent:List<String> = emptyList()
+)
 internal class NativeSnapshot<T,R>(
     val epoch: Long, val revision: Long, rows: List<NativeRow<T,R>>,
     heroes: List<NativeCard<T>>, val artwork: NativeArtworkTokens,
     val restoreRow: Int = -1, val restoreCol: Int = -1,
-    streaming: List<NativeCard<T>> = emptyList()
+    streaming: List<NativeCard<T>> = emptyList(),
+    val guideState:Int=0,guide:List<NativeCard<T>> = emptyList(),val stats:NativeStats=NativeStats()
 ) {
     val rows = rows.map { it.copy(cards = it.cards.toList(), style = it.style.copy(sizes = it.style.sizes.toList())) }
     val heroes = heroes.toList()
     val streaming = streaming.toList()
+    val guide=guide.toList()
     init {
         require(epoch > 0 && revision > 0 && this.rows.size <= MAX_NATIVE_ROWS && heroes.size <= 6)
         require(this.rows.sumOf { it.cards.size } + this.streaming.size <= MAX_NATIVE_ITEMS)
         require(this.rows.map { it.key }.distinct().size == this.rows.size)
+        require(guideState in 0..4 && this.guide.size<=384 && stats.state in 0..3 && stats.days.size<=31 && stats.recent.size<=5)
         require((restoreRow == -1 && restoreCol == -1) || this.rows.getOrNull(restoreRow)?.cards?.getOrNull(restoreCol) != null)
     }
     fun restore(rowKey: String?, cardKey: String?, fallback: Int): NativeSnapshot<T,R> {
@@ -94,13 +101,14 @@ internal class NativeSnapshot<T,R>(
         if(row<0)return this
         val col=rows[row].cards.indexOfFirst { it.id==cardKey }.takeIf { it>=0 }
             ?: fallback.coerceIn(0,rows[row].cards.lastIndex)
-        return NativeSnapshot(epoch,revision,rows,heroes,artwork,row,col,streaming)
+        return NativeSnapshot(epoch,revision,rows,heroes,artwork,row,col,streaming,guideState,guide,stats)
     }
     fun resolve(a: NativeAction): NativeResolved<T,R>? {
         if (a.epoch != epoch || a.revision != revision) return null
         if(a.row==-1)return if(a.kind in listOf(NativeActionKind.HERO,NativeActionKind.FOCUS,NativeActionKind.TITLE_LIBRARY,NativeActionKind.TITLE_WATCHED,NativeActionKind.TITLE_REFRESH))heroes.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
         if(a.kind==NativeActionKind.HERO)return null
         if(a.row == -2) return if(a.kind == NativeActionKind.FOLDER) streaming.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
+        if(a.row == -3)return if(a.kind==NativeActionKind.OPEN)guide.getOrNull(a.col)?.let { NativeResolved.Card(it.target) } else null
         val row = rows.getOrNull(a.row) ?: return null
         return when (a.kind) {
             NativeActionKind.LOAD -> if (row.kind == NativeRowKind.LOADING && a.col == -1) NativeResolved.Row(row.target) else null
@@ -116,7 +124,7 @@ internal class NativeSnapshot<T,R>(
     fun encode(): ByteArray {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeInt(0x52424837)
+            out.writeInt(0x52424838)
             out.writeLong(epoch);out.writeLong(revision)
             out.writeInt(rows.size);out.writeInt(rows.sumOf { it.cards.size });out.writeInt(heroes.size)
             out.writeInt(restoreRow+1);out.writeInt(restoreCol+1)
@@ -142,6 +150,11 @@ internal class NativeSnapshot<T,R>(
             }
             heroes.forEach(::card)
             out.writeInt(streaming.size);streaming.forEach(::card)
+            out.writeInt(guideState);out.writeInt(guide.size);guide.forEach(::card)
+            out.writeInt(stats.state);out.field(stats.month,128)
+            listOf(stats.movies,stats.episodes,stats.shows,stats.activeDays).forEach { out.writeInt(it.coerceIn(0,10000000)) }
+            out.writeInt(stats.days.size);stats.days.forEach { out.writeInt(it.coerceIn(0,10000000)) }
+            out.writeInt(stats.recent.size);stats.recent.forEach { out.field(it,512) }
         }
         return bytes.toByteArray().also { require(it.size <= MAX_NATIVE_WIRE) }
     }

@@ -51,6 +51,8 @@ icons = {
     "menu_agenda.png": "b3a91a3eab6d703df6238f34dbe47cbd265799e9",
     "menu_settings.png": "800779424ed30db480fb917630f6798fcdf586fa",
     "menu_search.png": "a1a324331f2dfbfd864bb682d0445a44cbf81858",
+    "menu_guide.png": "2e97a2c7e277f19104ec8be2fefb4df23bf9c095",
+    "menu_profile.png": "a441d6bcd00f9d777adf40c930b4a8c3ddf64bb2",
     "pl_chevron-left.png": "598fd4db21e021d3035cbe00484562896d9bea15",
     "pl_chevron-right.png": "5b41353a795a966f8e5cbd42e5ba20b1b5fca967",
     "aj_info.png": "d91648e473fde3e03ab89207d830adcf2daada47",

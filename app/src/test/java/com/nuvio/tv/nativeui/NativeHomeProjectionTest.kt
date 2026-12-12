@@ -55,6 +55,16 @@ class NativeHomeProjectionTest {
         assertEquals(cover,snapshot.artwork.resolve(snapshot.streaming[0].backdrop))
         assertEquals(NativeResolved.Card(NativeTarget.Folder("s","n")),snapshot.resolve(NativeAction(1,1,NativeActionKind.FOLDER,-2,0)))
     }
+    @Test fun monthlyStatsUseOnlyRecordedHistory(){
+        val month=java.util.Calendar.getInstance().apply {set(2026,11,12,12,0,0);set(java.util.Calendar.MILLISECOND,0)}
+        val now=month.timeInMillis
+        val movie=WatchedItem("m","movie","Movie",watchedAt=now)
+        val episode=WatchedItem("s","series","Show",1,1,now)
+        val old=movie.copy(contentId="old",watchedAt=now-45L*86400000)
+        val stats=nativeMonthlyStats(listOf(movie,movie,episode,episode.copy(episode=2),old),now)
+        assertEquals(1,stats.movies);assertEquals(2,stats.episodes);assertEquals(1,stats.shows);assertEquals(1,stats.activeDays)
+        assertEquals(31,stats.days.size);assertEquals(3,stats.days[11])
+    }
     @Test fun latestPausedMovieIsFirstAndDuplicateKeepsNewestProgress(){
         fun progress(id:String,watched:Long,position:Long)=ContinueWatchingItem.InProgress(
             WatchProgress(id,"movie",id,null,null,null,id,null,null,null,position,3600000,watched))

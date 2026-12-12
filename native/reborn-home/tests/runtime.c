@@ -36,8 +36,9 @@ int main(int argc,char **argv){
     assert(ficha.x==422&&ficha.y==112&&ficha.w==318&&ficha.h==276);
     RhHeroCopy copy=rh_hero_copy(974,90,1,1,0,168,72,22,54,1,0);
     assert(copy.action==902&&copy.synopsis==790&&copy.secondary==750&&copy.meta==708&&copy.logo==518);
-    float ys[7];assert(rh_tv_layout(63,ys)==608.f&&ys[0]==120&&ys[5]==199&&ys[4]==515);
+    float ys[RH_TV_COUNT];assert(rh_tv_layout(63,ys)==608.f&&ys[0]==120&&ys[5]==199&&ys[4]==515);
     assert(rh_tv_move(63,0,1)==5&&rh_tv_move(63,5,1)==1&&rh_tv_move(63,0,-1)==0);
+    assert(rh_tv_move(63|384,1,1)==RH_TV_GUIDE&&rh_tv_move(63|384,2,1)==RH_TV_STATS);
     RhCardRect opt=rh_ctx_rect((RhCardRect){400,200,200,300},1920,1080,420,400,30);
     assert(opt.x==630&&opt.y==150&&opt.w==420&&opt.h==400);
     RhCardRect info;assert(rh_ctx_info_rect((RhCardRect){400,200,200,300},1920,1080,&opt,&info));
@@ -121,6 +122,13 @@ int main(int argc,char **argv){
     rh_runtime_cancel_input(r);
     rh_runtime_touch(r,1,RH_TOUCH_UP,1,.5f,.5f,20050);
     assert(actions==before);
+    rh_runtime_top(r);rh_runtime_menu_mask(r,63|768);
+    assert(rh_runtime_key(r,RH_NAV_UP,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_LEFT,1,0,0)==RH_HOME_MOVED);
+    for(int i=0;i<3;i++)assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==115);
+    assert(rh_runtime_frame(r,320,180,20060,.016f,&frame));
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_OPEN&&last.row==-3);
     /* Lose the original context and create an unrelated context before detaching.
      * Old object names may overlap; abandoning must not delete new context GL names. */
     assert(eglMakeCurrent(d,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT));

@@ -30,6 +30,9 @@ import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.home.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -90,6 +93,27 @@ internal fun NativeHomeRoute(
         var failure by remember { mutableStateOf<String?>(null) }
         var cwTarget by remember { mutableStateOf<ContinueWatchingItem?>(null) }
         var preview by remember { mutableStateOf<NativeFocusedTitle?>(null) }
+        var auxMode by remember { mutableIntStateOf(0) }
+        var auxReload by remember { mutableIntStateOf(0) }
+        var extras by remember { mutableStateOf(NativeHomeExtras()) }
+        LaunchedEffect(auxMode,auxReload,ready,profile){
+            if(!ready||auxMode==0){extras=NativeHomeExtras();return@LaunchedEffect}
+            if(auxMode==1){
+                extras=NativeHomeExtras(guideState=1)
+                extras=try{loadNativeGuide(viewModel)}catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+                    catch(_:Exception){NativeHomeExtras(guideState=3)}
+            }else{
+                extras=NativeHomeExtras(stats=NativeStats(state=1))
+                try {
+                    combine(viewModel.watchProgressRepository.watchedItems,viewModel.watchProgressRepository.observeRemoteProgressLoaded()){items,loaded->items to loaded}
+                        .conflate().collect { (items,loaded)->
+                            val stats=if(loaded)withContext(Dispatchers.Default){nativeMonthlyStats(items)} else NativeStats(state=1)
+                            if(viewModel.profileManager.activeProfileId.value==profile)extras=NativeHomeExtras(stats=stats)
+                        }
+                }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+                catch(_:Exception){extras=NativeHomeExtras(stats=NativeStats(state=3))}
+            }
+        }
         var resumed by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
         val acks=remember { Channel<Pair<Long,Long>>(Channel.CONFLATED) }
         val hostCommand by rememberUpdatedState(nativeNavigate)
@@ -116,6 +140,8 @@ internal fun NativeHomeRoute(
                         a.col==112 -> { scope.launch { viewModel.layoutPreferenceDataStore.setHeroSectionEnabled(!uiState.heroSectionEnabled) }; Unit }
                         a.col==113 -> { scope.launch { viewModel.layoutPreferenceDataStore.setPosterLabelsEnabled(!uiState.posterLabelsEnabled) }; Unit }
                         a.col==114 -> hostCommand(4)
+                        a.col==115||a.col==116 -> {auxMode=a.col-114;auxReload++;preview=null}
+                        a.col==117 -> {auxMode=0;extras=NativeHomeExtras()}
                         a.col in 200..205 -> { scope.launch { viewModel.layoutPreferenceDataStore.toggleNativeControlShortcut(profile,a.col-200) }; Unit }
                         else -> Unit
                     }
@@ -144,7 +170,7 @@ internal fun NativeHomeRoute(
                             scope.launch { viewModel.layoutPreferenceDataStore.setNativeRowStyle(profile,row.key,edited.encode()) }
                         }
                     }
-                    else -> {service.rememberFocus(a);service.dispatch(a,actions)}
+                    else -> {if(a.kind==NativeActionKind.OPEN&&a.row==-3){auxMode=0;extras=NativeHomeExtras()};service.rememberFocus(a);service.dispatch(a,actions)}
                 }
             }
         })
@@ -167,7 +193,7 @@ internal fun NativeHomeRoute(
             uiState.movieWatchedPending,uiState.librarySourceMode) {
             Triple(if(cwReady)uiState else uiState.copy(continueWatchingItems=emptyList(),upcomingItems=emptyList()),styles,cwSortMode)
         }
-        val latestProjection by rememberUpdatedState(projection)
+        val latestProjection by rememberUpdatedState(projection to extras)
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
         val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,uiState.modernLandscapePostersEnabled,
             uiState.focusedPosterBackdropExpandEnabled,instantFocus){
@@ -178,7 +204,7 @@ internal fun NativeHomeRoute(
         val clockFlags=(if(playerSettings.streamAutoPlayMode==StreamAutoPlayMode.MANUAL)1 else 0) or
             (if(uiState.focusedPosterBackdropTrailerEnabled)2 else 0) or (if(instantFocus)4 else 0) or
             (if(uiState.heroSectionEnabled)8 else 0) or (if(uiState.posterLabelsEnabled)16 else 0)
-        SideEffect { surface.configure(configuration);surface.menuMask(menuMask or (if(showContinueWatchingManualPlayOption)128 else 0));surface.profile(profileInfo)
+        SideEffect { surface.configure(configuration);surface.menuMask(menuMask or 768 or (if(showContinueWatchingManualPlayOption)128 else 0));surface.profile(profileInfo)
             surface.clockState(clockFlags or ((controlOrder and 0x3ffff) shl 5) or (1 shl 30),if(uiState.isLoading)1 else if(uiState.error!=null)2 else 0) }
         DisposableEffect(owner,surface){
             fun sync(){resumed=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED);surface.setForeground(resumed)}
@@ -191,8 +217,9 @@ internal fun NativeHomeRoute(
             if(!ready){surface.begin(service.revoke());return@LaunchedEffect}
             val epoch=service.begin(profile);surface.begin(epoch)
             try {
-                snapshotFlow { latestProjection }.conflate().collect { (state,preferences,sortMode) ->
-                    val wire=service.prepare(profile,state,preferences,sortMode)?:return@collect
+                snapshotFlow { latestProjection }.conflate().collect { (project,extra) ->
+                    val (state,preferences,sortMode)=project
+                    val wire=service.prepare(profile,state,preferences,sortMode,extra)?:return@collect
                     surface.submit(wire)
                     // Exactly one unacknowledged publication. Newer UI inputs
                     // are conflated while the GL thread consumes this revision.
@@ -205,7 +232,7 @@ internal fun NativeHomeRoute(
         var observedTop by remember { mutableStateOf(scrollToTop) }
         LaunchedEffect(scrollToTop){if(observedTop!=scrollToTop){observedTop=scrollToTop;surface.top()}}
         val modal=cwTarget!=null||uiState.showPosterListPicker||uiState.posterListPickerRemovalConfirmations.isNotEmpty()
-        val previewEnabled=ready&&resumed&&!sidebar&&!modal&&uiState.focusedPosterBackdropTrailerEnabled
+        val previewEnabled=ready&&resumed&&!sidebar&&!modal&&auxMode==0&&uiState.focusedPosterBackdropTrailerEnabled
         val selected=preview
         var requested by remember(selected?.token){mutableStateOf(false)}
         LaunchedEffect(selected?.token,previewEnabled,uiState.focusedPosterBackdropExpandDelaySeconds){

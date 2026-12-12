@@ -22,8 +22,10 @@ typedef struct {
     uint64_t epoch,revision;
     int count,hero_count,restore_row,restore_col;
     RhServiceRow *rows;
-    RhServiceCard *heroes,*streaming;
-    int streaming_count;
+    RhServiceCard *heroes,*streaming,*guide;
+    int streaming_count,guide_count,guide_state;
+    int stats_state,stats_movies,stats_episodes,stats_shows,stats_active_days,stats_n_days,stats_days[31],stats_recent_count;
+    char *stats_month,*stats_recent[5];
     RhHomeRow *home_rows;
     RhRowConfig *configs;
     RhItemIdentity *identities;
