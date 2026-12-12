@@ -22,11 +22,20 @@ internal data class NativeStyle(val selected: Int = 0, val sizes: List<Int> = Li
     init { require(selected in 0..19 && sizes.size == 20 && sizes.all { it in 500..2500 }) }
     val size: Int get() = sizes[selected]
     fun encode() = (listOf(selected) + sizes).joinToString("|")
+    // Keep the original wire IDs and per-style slots. Only migrate the selected
+    // obsolete variant, preserving its effective Legacy size factor.
+    fun migrateSpotlight(): NativeStyle {
+        if (selected != 9 && selected != 10) return this
+        val migrated = sizes.toMutableList()
+        val factor = if (selected == 9) 125 else 150
+        migrated[6] = ((size * factor + 50) / 100).coerceIn(500, 2500)
+        return copy(selected = 6, sizes = migrated)
+    }
     companion object {
         fun decode(raw: String?): NativeStyle {
             val values = raw?.split('|')?.mapNotNull { it.toIntOrNull() } ?: return NativeStyle()
             return if (values.size == 21 && values[0] in 0..19 && values.drop(1).all { it in 500..2500 })
-                NativeStyle(values[0], values.drop(1)) else NativeStyle()
+                NativeStyle(values[0], values.drop(1)).migrateSpotlight() else NativeStyle()
         }
     }
 }

@@ -26,4 +26,6 @@ styles = re.findall(r'"([^"]+)"',labels.group(1))
 c = (root / "native/reborn-home/row_style.c").read_text()
 expected = re.search(r'EN\[FIL_TIPO_N\] = \{(.*?)\};',c,re.S)
 assert expected and styles == re.findall(r'"([^"]+)"',expected.group(1)) and len(styles)==20
-print("PASS single native Home route, lifecycle ownership, exact 20 style names and scoped Gradle additions")
+assert "nativeStyles.indices.filter { it!=9 && it!=10 }" in route
+assert len([label for i,label in enumerate(styles) if i not in (9,10)])==18
+print("PASS single native Home route, stable 20 wire IDs, 18 selectable styles and scoped Gradle additions")

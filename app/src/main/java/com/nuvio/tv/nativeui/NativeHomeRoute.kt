@@ -70,6 +70,15 @@ internal fun NativeHomeRoute(
             viewModel.layoutPreferenceDataStore.nativeRowStyles(profile).collect { value=it }
         }
         val styles=remember(rawStyles){rawStyles.orEmpty().mapValues { NativeStyle.decode(it.value) }}
+        // Profile-scoped persistence of migrated IDs; preserve all other slots.
+        LaunchedEffect(rawStyles,profile) {
+            rawStyles.orEmpty().forEach { (key,raw) ->
+                val oldId=raw.substringBefore('|').toIntOrNull()
+                val migrated=styles[key]
+                if(oldId in listOf(9,10)&&migrated?.selected==6)
+                    viewModel.layoutPreferenceDataStore.setNativeRowStyle(profile,key,migrated.encode())
+            }
+        }
         val ready=profileReady&&uiState.layoutPreferencesReady&&rawStyles!=null
         var acknowledged by remember { mutableStateOf(false) }
         var presented by remember { mutableStateOf(false) }
@@ -196,6 +205,13 @@ internal fun NativeHomeRoute(
                 onDismiss={cwTarget=null},
                 onResume={cwTarget=null;onContinueWatchingClick(item)},
                 onRestart={cwTarget=null;onContinueWatchingStartFromBeginning(item)},
+                onDetails={
+                    cwTarget=null
+                    when(item){
+                        is ContinueWatchingItem.InProgress -> onNavigateToDetail(item.progress.contentId,item.progress.contentType,item.progress.addonBaseUrl.orEmpty())
+                        is ContinueWatchingItem.NextUp -> onNavigateToDetail(item.info.contentId,item.info.contentType,"")
+                    }
+                },
                 onManual={cwTarget=null;onContinueWatchingPlayManually(item)},
                 onWatched={cwTarget=null;viewModel.onEvent(HomeEvent.OnMarkContinueWatchingWatched(item))})
         }
@@ -214,7 +230,8 @@ private fun NativeRowStyleDialog(target:NativeStyleTarget,persisted:NativeStyle,
     onDismiss:()->Unit,onOptions:()->Unit){
     var style by remember(target.key){mutableStateOf(persisted)}
     val requester=remember{FocusRequester()}
-    val list=rememberLazyListState(initialFirstVisibleItemIndex=(style.selected-2).coerceAtLeast(0))
+    val visibleIds=nativeStyles.indices.filter { it!=9 && it!=10 }
+    val list=rememberLazyListState(initialFirstVisibleItemIndex=(visibleIds.indexOf(style.selected)-2).coerceAtLeast(0))
     fun change(next:NativeStyle){style=next;onChange(next)}
     fun resize(delta:Int){
         val sizes=style.sizes.toMutableList()
@@ -228,7 +245,8 @@ private fun NativeRowStyleDialog(target:NativeStyleTarget,persisted:NativeStyle,
             Button(onClick={resize(50)}){Text("+")}
         }
         LazyColumn(state=list,modifier=Modifier.heightIn(max=250.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
-            itemsIndexed(nativeStyles){i,label->
+            itemsIndexed(visibleIds){_,i->
+                val label=nativeStyles[i]
                 Button(onClick={change(style.copy(selected=i))},modifier=Modifier.fillMaxWidth()){
                     Text(if(i==style.selected)"✓ $label" else label)
                 }
@@ -245,12 +263,13 @@ private fun NativeRowStyleDialog(target:NativeStyleTarget,persisted:NativeStyle,
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun NativeContinueDialog(item:ContinueWatchingItem,manual:Boolean,onDismiss:()->Unit,
-    onResume:()->Unit,onRestart:()->Unit,onManual:()->Unit,onWatched:()->Unit){
+    onResume:()->Unit,onRestart:()->Unit,onDetails:()->Unit,onManual:()->Unit,onWatched:()->Unit){
     val title=when(item){is ContinueWatchingItem.InProgress->item.progress.name;is ContinueWatchingItem.NextUp->item.info.name}
     val requester=remember{FocusRequester()}
     NuvioDialog(onDismiss=onDismiss,title=title){
         Button(onClick=onResume,modifier=Modifier.fillMaxWidth().focusRequester(requester)){Text("Resume")}
         Button(onClick=onRestart,modifier=Modifier.fillMaxWidth()){Text("Start from beginning")}
+        Button(onClick=onDetails,modifier=Modifier.fillMaxWidth()){Text("Go to details")}
         if(manual)Button(onClick=onManual,modifier=Modifier.fillMaxWidth()){Text("Choose stream")}
         Button(onClick=onWatched,modifier=Modifier.fillMaxWidth()){Text("Mark as watched")}
         Button(onClick=onDismiss,modifier=Modifier.fillMaxWidth()){Text("Cancel")}
