@@ -65,7 +65,7 @@ internal class NativeHomeSurface(
     }
     private val hold=Runnable {
         if(armed&&!longFired&&hasWindowFocus()&&hasFocus()){
-            longFired=true;post { it.engine?.activate(true) }
+            longFired=true // Arm only; ACTION_UP owns the long-press activation.
         }
     }
     init {
@@ -179,7 +179,11 @@ internal class NativeHomeSurface(
             }else if(event.action==KeyEvent.ACTION_UP){
                 main.removeCallbacks(hold)
                 val now=event.eventTime;post { it.engine?.hold(false,now) }
-                if(armed&&!longFired&&!event.isCanceled)post { it.engine?.activate(false) }
+                if(armed&&!event.isCanceled){
+                    val elapsed=event.eventTime-event.downTime
+                    if(elapsed>=700L)post { it.engine?.activate(true) }
+                    else if(elapsed<200L)post { it.engine?.activate(false) }
+                }
                 armed=false;longFired=false
             }
             return true
