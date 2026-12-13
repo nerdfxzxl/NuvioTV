@@ -99,6 +99,9 @@ int main(int argc,char **argv){
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_LIBRARY&&last.row==-1);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_WATCHED&&last.row==-1);
+    assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_CONTINUE);
     before=actions;assert(rh_runtime_activate(r,1)&&actions==before);
     assert(rh_runtime_frame(r,320,180,19000,.016f,&frame));
