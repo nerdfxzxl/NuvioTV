@@ -15,7 +15,7 @@ enum {EMPTY,QUEUED,DECODING,DECODED,UPLOADING,READY,FAILED};
 typedef struct {
     char *key;int state,priority,limit,loaded_limit,failures,y,next;
     uint64_t used,frame,seen,retry,queued;
-    RhPixels px;RhArtTexture tex;GLuint upload;
+    RhPixels px;RhArtTexture tex;GLuint upload;float focal_x;
     size_t bytes,reserved;
 } Entry;
 struct RhArtCache {
@@ -79,6 +79,20 @@ static size_t reserve_bytes(RhArtCache *c,int limit){
 }
 static void enqueue(RhArtCache *c,Entry *e){state_set(c,e,QUEUED);e->queued=++c->serial;
 }
+/* Estimate an interesting horizontal region once, off the render thread.
+ * Local color contrast in the upper/middle image is a lightweight saliency proxy. */
+static float focal_x(RhPixels p){
+    if(!p.pixels||p.w<16||p.h<16||p.w<=p.h)return .5f;
+    float weight=0,weighted=0;
+    for(int y=2;y<13;y++)for(int x=1;x<23;x++){
+        size_t a=((size_t)(y*p.h/16)*p.w+x*p.w/24)*4;
+        size_t b=((size_t)(y*p.h/16)*p.w+(x+1)*p.w/24)*4;
+        size_t d=((size_t)((y+1)*p.h/16)*p.w+x*p.w/24)*4;
+        float w=0;for(int c=0;c<3;c++)w+=abs(p.pixels[a+c]-p.pixels[b+c])+abs(p.pixels[a+c]-p.pixels[d+c]);
+        w*=w;weight+=w;weighted+=w*(x+.5f)/24.f;
+    }
+    float f=weight>0?weighted/weight:.5f;return f<.15f?.15f:f>.85f?.85f:f;
+}
 static void *worker(void *arg){
     RhArtCache *c=arg;pthread_mutex_lock(&c->lock);
     while(!c->stop){
@@ -96,12 +110,13 @@ static void *worker(void *arg){
         e->reserved=reserve_bytes(c,limit);c->cpu+=e->reserved;
         state_set(c,e,DECODING);pthread_mutex_unlock(&c->lock);
         RhPixels px=c->decode(c->user,key,limit);
+        float focal=pix_bytes(px.w,px.h)&&px.w<=limit&&px.h<=limit?focal_x(px):.5f;
         pthread_mutex_lock(&c->lock);
         size_t bytes=pix_bytes(px.w,px.h);
         if(!px.pixels||!bytes||px.w>limit||px.h>limit||bytes>e->reserved){
             free(px.pixels);fail(c,e);continue;
         }
-        c->cpu-=e->reserved-bytes;e->px=px;e->reserved=bytes;e->loaded_limit=limit;state_set(c,e,DECODED);e->y=0;
+        c->cpu-=e->reserved-bytes;e->px=px;e->focal_x=focal;e->reserved=bytes;e->loaded_limit=limit;state_set(c,e,DECODED);e->y=0;
         pthread_cond_broadcast(&c->cv);
     }
     pthread_mutex_unlock(&c->lock);return NULL;
@@ -212,7 +227,7 @@ int rh_art_pump(RhArtCache *c,size_t budget){
     if(e->y==e->px.h){
         if(e->tex.tex)glDeleteTextures(1,&e->tex.tex);
         c->gpu-=e->bytes;e->bytes=bytes;c->gpu+=bytes;
-        e->tex=(RhArtTexture){e->upload,e->px.w,e->px.h};e->upload=0;
+        e->tex=(RhArtTexture){e->upload,e->px.w,e->px.h,e->focal_x};e->upload=0;
         drop_px(c,e);state_set(c,e,READY);e->failures=0;rh_gl_forget_texture(c->gl);
     }
     pthread_mutex_unlock(&c->lock);return 1;

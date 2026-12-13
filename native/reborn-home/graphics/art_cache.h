@@ -9,7 +9,7 @@
 typedef struct {unsigned char *pixels;int w,h;} RhPixels;
 typedef RhPixels (*RhArtDecode)(void *user,const char *key,int limit);
 typedef struct RhArtCache RhArtCache;
-typedef struct {GLuint tex;int w,h;} RhArtTexture;
+typedef struct {GLuint tex;int w,h;float focal_x;} RhArtTexture;
 RhArtCache *rh_art_create(RhGles *gl,size_t gpu_budget,size_t cpu_budget,RhArtDecode decode,void *user);
 void rh_art_destroy(RhArtCache *c);
 /* Context loss: join workers and release CPU data without deleting GL names in another context. */

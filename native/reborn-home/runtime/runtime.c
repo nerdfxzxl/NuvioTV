@@ -528,7 +528,7 @@ static void card_sink(void *user,const RhRenderCard *card){
             if(fallback.tex)ready=fallback;
         }
         /* Reuse the texture already requested, avoiding a second cache scan per card. */
-        if(ready.tex){RhGlDraw d=draw(q,GFX_CARD,alpha,radius);d.texture=ready.tex;d.texture_aspect=ready.w/(float)ready.h;d.focus=card->focus;d.cover=1;(void)rh_gl_draw(&r->gl,&d);}
+        if(ready.tex){RhGlDraw d=draw(q,GFX_CARD,alpha,radius);d.texture=ready.tex;d.texture_aspect=ready.w/(float)ready.h;d.focus=card->focus;d.cover=1;if(q.w<q.h&&d.texture_aspect>q.w/q.h){float visible=(q.w/q.h)/d.texture_aspect;d.par[1]=anim_clamp((ready.focal_x-.5f)/fmaxf(.001f,1-visible),-.5f,.5f);}(void)rh_gl_draw(&r->gl,&d);}
         else solid(r,q,radius,.10f,alpha);
         if(!ready.tex && !wide && row->kind!=RH_ROW_CONTINUE && row->kind!=RH_ROW_UPCOMING)
             block(r,s->title,TXT_BODY,q.x+12,q.y+q.h*.40f,q.w-24,q.h*.50f,alpha*.84f);
