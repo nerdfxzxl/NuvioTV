@@ -133,3 +133,6 @@ Native clock uses the configured Android accent, not avatar color. Repeated DOWN
 
 ## #53 physical recovery
 Convert upstream fake placeholder titles to native load rows and reject synthetic IDs before dispatch. Keep hero synthetic IDs out of the carousel. Remove the second synopsis wrap, interpolate the title logo through the actual expansion fraction, reduce the focus outline and align context information to the exact card rectangle. Context options use Add to library (+), no catalog title header. Hold feedback uses the Legacy activity track, not accent fill or an idle hint. CW removes IMDb and uses compact mobile-reference duration badges; resume art includes progress and remaining time. Source changes require physical acceptance.
+
+## #53 recovery integration
+User-supplied transparent IMDb image bundled and used by native hero/context; CW excludes ratings. Host drawer now uses the pinned icon assets, InterDisplay metrics, and routes Guide/Stats to the existing native destinations. Host blur remains Haze because Compose pixels are separate from GLES. Distinguish the 600ms channel hold from 700ms poster OK, use the activity progress track and remove the idle hint. Bound transient catalogue retry. Physical acceptance is still required; no 4K or player changes.

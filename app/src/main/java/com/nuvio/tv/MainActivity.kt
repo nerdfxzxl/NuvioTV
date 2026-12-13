@@ -250,6 +250,8 @@ internal val LocalOpenHomeSidebar = compositionLocalOf<() -> Unit> { {} }
 internal val LocalNativeHomeNavigate=compositionLocalOf<(Int)->Unit>{ {} }
 internal val LocalNativeHomeMenuMask=compositionLocalOf { 63 }
 internal val LocalNativeHomeProfile=compositionLocalOf { com.nuvio.tv.nativeui.NativeHomeProfile() }
+private const val REBORN_GUIDE="reborn_native_guide"
+private const val REBORN_STATS="reborn_native_stats"
 private fun nativeHomeRoutes()=listOf(Screen.Home.route,Screen.Discover.route,Screen.Library.route,Screen.Calendar.route,Screen.Settings.route,Screen.Search.route)
 private fun nativeHomeMask(items:List<DrawerItem>,profile:Boolean):Int {
     val mask=nativeHomeRoutes().foldIndexed(0){ i,m,route->if(items.any{it.route==route})m or (1 shl i) else m }
@@ -1224,6 +1226,8 @@ open class MainActivity : ComponentActivity() {
                                     icon = Icons.Default.CalendarMonth
                                 )
                             )
+                            add(DrawerItem(route=REBORN_GUIDE,label="TV Guide",iconRes=R.raw.sidebar_search))
+                            add(DrawerItem(route=REBORN_STATS,label="Profile & Stats",iconRes=R.raw.sidebar_library))
                             add(
                                 DrawerItem(
                                     route = Screen.Settings.route,
@@ -1231,6 +1235,8 @@ open class MainActivity : ComponentActivity() {
                                     iconRes = R.raw.sidebar_settings
                                 )
                             )
+                        }.sortedBy { item ->
+                            listOf(Screen.Home.route,Screen.Search.route,Screen.Discover.route,REBORN_GUIDE,Screen.Calendar.route,Screen.Library.route,REBORN_STATS,Screen.Settings.route).indexOf(item.route)
                         }
                     }
                     val selectedDrawerRoute = drawerItems.firstOrNull { item ->
@@ -1302,6 +1308,7 @@ open class MainActivity : ComponentActivity() {
                                         selectedDrawerItem = selectedDrawerItem,
                                         sidebarCollapsed = sidebarCollapsed,
                                         modernSidebarBlurEnabled = modernSidebarBlurEnabled,
+                                        activeProfileId = activeProfileId,
                                         hideBuiltInHeaders = hideBuiltInHeadersForFloatingPill,
                                         activeProfileName = activeProfile?.name ?: "",
                                         activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
@@ -2021,6 +2028,7 @@ private fun ModernSidebarScaffold(
     selectedDrawerItem: DrawerItem,
     sidebarCollapsed: Boolean,
     modernSidebarBlurEnabled: Boolean,
+    activeProfileId:Int,
     hideBuiltInHeaders: Boolean,
     activeProfileName: String,
     activeProfileColorHex: String,
@@ -2404,12 +2412,12 @@ private fun ModernSidebarScaffold(
                         onDrawerItemFocused = { focusedDrawerIndex = it },
                         onDrawerItemClick = { targetRoute ->
                             keyboardController?.hide()
-                            onNavigate(targetRoute)
-                            navigateToDrawerRoute(
-                                navController = navController,
-                                currentRoute = currentRoute,
-                                targetRoute = targetRoute
-                            )
+                            val route=if(targetRoute==REBORN_GUIDE||targetRoute==REBORN_STATS){
+                                com.nuvio.tv.nativeui.NativeHomeDestinationRequest.open(activeProfileId,if(targetRoute==REBORN_GUIDE)1 else 2)
+                                Screen.Home.route
+                            }else targetRoute
+                            onNavigate(route)
+                            navigateToDrawerRoute(navController,currentRoute,route)
                             pendingSidebarFocusRequest = false
                             isSidebarExpanded = false
                             sidebarCollapsePending = false
@@ -2488,7 +2496,9 @@ private fun RebornLegacySidebarPanel(
     showProfileSelector:Boolean,
     onSwitchProfile:()->Unit
 ){
-    val nativeOrder=listOf(Screen.Home.route,Screen.Search.route,Screen.Discover.route,Screen.Calendar.route,Screen.Library.route,Screen.Settings.route)
+    val nativeOrder=listOf(Screen.Home.route,Screen.Search.route,Screen.Discover.route,REBORN_GUIDE,Screen.Calendar.route,Screen.Library.route,REBORN_STATS,Screen.Settings.route)
+    val context=LocalContext.current
+    val nativeFont=remember(context){runCatching { androidx.compose.ui.text.font.FontFamily(android.graphics.Typeface.createFromAsset(context.assets,"reborn-home/fonts/InterDisplay-Medium.ttf")) }.getOrDefault(androidx.compose.ui.text.font.FontFamily.Default)}
     val items=drawerItems.sortedBy { item->nativeOrder.indexOf(item.route).let { if(it<0)Int.MAX_VALUE else it } }
     var clock by remember { mutableStateOf("") }
     LaunchedEffect(Unit){
@@ -2499,8 +2509,8 @@ private fun RebornLegacySidebarPanel(
     }
     Column(
         modifier=Modifier.fillMaxWidth().clip(panelShape)
-            .then(if(blurEnabled) Modifier.hazeEffect(state=sidebarHazeState){blurRadius=(24*scale).dp;inputScale=HazeInputScale.Fixed(.66f)} else Modifier)
-            .background(Color(0xE0111216),panelShape)
+            .then(if(blurEnabled) Modifier.hazeEffect(state=sidebarHazeState){blurRadius=(42*scale).dp;inputScale=HazeInputScale.Fixed(.66f)} else Modifier)
+            .background(if(blurEnabled)Color(0xD0111216) else Color(0xF8111216),panelShape)
             .border((1.5f*scale).dp,Color.White.copy(alpha=.18f),panelShape)
             .padding(horizontal=(18f*scale).dp)
             .verticalScroll(rememberScrollState()),
@@ -2515,9 +2525,9 @@ private fun RebornLegacySidebarPanel(
             ProfileAvatarCircle(name=activeProfileName,colorHex=activeProfileColorHex,
                 size=(44f*scale).dp,avatarImageUrl=activeProfileAvatarImageUrl,imageCrossfade=false)
             Spacer(Modifier.width((16f*scale).dp))
-            Text(activeProfileName.ifBlank { "Profile" },modifier=Modifier.weight(1f),fontSize=(25f*scale).sp,
+            Text(activeProfileName.ifBlank { "Profile" },modifier=Modifier.weight(1f),fontSize=(26f*scale).sp,fontFamily=nativeFont,
                 maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xFFF4F5F8))
-            Text(clock,fontSize=(22f*scale).sp,color=Color(0xFFC8C8C8),maxLines=1)
+            Text(clock,fontSize=(23f*scale).sp,fontFamily=nativeFont,color=Color(0xFFC8C8C8),maxLines=1)
         }
         items.forEach { item ->
             key(item.route){
@@ -2540,11 +2550,18 @@ private fun RebornLegacySidebarPanel(
                         .padding(horizontal=(9f*scale).dp),verticalAlignment=Alignment.CenterVertically){
                         Box(Modifier.size((46f*scale).dp).background((if(f>.5f)Color.Black else Color.White).copy(alpha=if(f>.5f).07f else .16f),RoundedCornerShape(50)),
                             contentAlignment=Alignment.Center){
-                            DrawerItemIcon(iconRes=item.iconRes,icon=item.icon,tint=ink,modifier=Modifier.size((28f*scale).dp))
+                            val asset=when(item.route){
+                                Screen.Home.route->"menu_home.png";Screen.Search.route->"menu_search.png";Screen.Discover.route->"portal.png"
+                                Screen.Calendar.route->"menu_agenda.png";Screen.Library.route->"menu_library.png";Screen.Settings.route->"menu_settings.png"
+                                REBORN_GUIDE->"menu_guide.png";REBORN_STATS->"menu_profile.png";else->null
+                            }
+                            if(asset!=null)coil3.compose.AsyncImage(model="file:///android_asset/reborn-home/icons/$asset",contentDescription=null,
+                                colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(ink),modifier=Modifier.size((28f*scale).dp))
+                            else DrawerItemIcon(iconRes=item.iconRes,icon=item.icon,tint=ink,modifier=Modifier.size((28f*scale).dp))
                         }
-                        Spacer(Modifier.width((20f*scale).dp))
+                        Spacer(Modifier.width((11f*scale).dp))
                         Text(if(item.route==Screen.Discover.route)"Explore" else item.label,color=ink,
-                            fontSize=(30f*scale).sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            fontSize=(25f*scale).sp,fontFamily=nativeFont,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
             }
