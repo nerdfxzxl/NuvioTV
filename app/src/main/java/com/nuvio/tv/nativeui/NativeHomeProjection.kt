@@ -32,11 +32,11 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
     }
     fun wide(url:String?)=url?.takeIf { it.isNotBlank() }?.let { NativeArtworkChoice(it,true) }
     fun any(url:String?)=url?.takeIf { it.isNotBlank() }?.let { NativeArtworkChoice(it) }
-    fun metahub(id:String,imdbId:String?=null):String? {
+    fun metahub(id:String,imdbId:String?=null,kind:String="background"):String? {
         val imdb=sequenceOf(imdbId,id).filterNotNull().map { it.substringBefore(':') }.firstOrNull { it.matches(Regex("tt[0-9]+")) }
-        return imdb?.let { "https://images.metahub.space/background/medium/$it/img" }
+        return imdb?.let { "https://images.metahub.space/$kind/medium/$it/img" }
     }
-    fun backdrop(item:MetaPreview,hero:Boolean):String {
+    fun backdrop(item:MetaPreview,hero:Boolean,repair:Boolean=false):String {
         // Legacy arte_por_formato: reject decoded portrait art in wide slots,
         // use a title background before the last-resort portrait. The hero
         // retains the clean original backdrop instead of a rating-poster variant.
@@ -44,13 +44,14 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
             com.nuvio.tv.core.poster.CustomPosterScreen.HOME in state.customPosterEnabledScreens
         val sources=if(customWide)listOf(item.landscapePoster,item.background) else listOf(item.background,item.landscapePoster)
         val portrait=item.rawPosterUrl?:item.poster
-        return art.registerChoices(sources.filter { !it.isNullOrBlank()&&it!=item.poster&&it!=portrait }.mapNotNull(::wide)+
-            listOfNotNull(wide(metahub(item.id,item.imdbId)),any(item.poster),any(portrait)))
+        val clean=sources.filter { !it.isNullOrBlank()&&it!=item.poster&&it!=portrait }.mapNotNull(::wide)
+        val fallback=listOfNotNull(wide(metahub(item.id,item.imdbId)))
+        return art.registerChoices((if(repair)fallback+clean else clean+fallback)+listOfNotNull(any(item.poster),any(portrait)))
     }
-    fun title(item: MetaPreview,base: String, occurrence: Int = 0,hero:Boolean=false) = NativeCard<NativeTarget>(
+    fun title(item: MetaPreview,base: String, occurrence: Int = 0,hero:Boolean=false,repair:Boolean=false) = NativeCard<NativeTarget>(
         opaque("title|${item.apiType}|${item.id}|$occurrence"),item.apiType,item.name,
         NativeTarget.Title(item,item.sourceAddonBaseUrl ?: base),art.registerChoices(listOfNotNull(any(item.poster),any(item.rawPosterUrl),any(item.background))),
-        backdrop(item,hero),art.register(item.logo),
+        backdrop(item,hero,repair),if(repair)art.registerChoices(listOfNotNull(any(metahub(item.id,item.imdbId,"logo")),any(item.logo))) else art.register(item.logo),
         listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),item.ageRating).joinToString(" · "),item.description.orEmpty(),titleFlags=flags(item))
     fun cwArt(id:String,thumbnail:String?,landscape:String?,background:String?,poster:String?):String =
         art.registerChoices(listOfNotNull(wide(if(state.useEpisodeThumbnailsInCw)thumbnail else null),
@@ -102,9 +103,10 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
                     append(opaque(c.stableKey()),c.catalogName,"",NativeRowKind.LOADING,NativeRowTarget.Loading(key),emptyList())
                     continue
                 }
+                val repair=c.catalogName.trim().let { it.equals("Latest Malayalam",true)||it.equals("Latest Indian",true) }
                 val cards=real.take(remaining).map { item ->
                     val key="${item.apiType}|${item.id}"
-                    val n=seen.getOrDefault(key,0);seen[key]=n+1;title(item,c.addonBaseUrl,n)
+                    val n=seen.getOrDefault(key,0);seen[key]=n+1;title(item,c.addonBaseUrl,n,repair=repair)
                 }
                 append(opaque(c.stableKey()),c.catalogName,c.catalogId.takeIf { it.matches(Regex("[A-Za-z0-9_. -]{1,128}")) }.orEmpty(),
                     NativeRowKind.CATALOG,NativeRowTarget.Catalog(c),cards,viewAll=c.hasMore)
