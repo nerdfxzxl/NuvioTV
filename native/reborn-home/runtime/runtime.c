@@ -1830,6 +1830,23 @@ static void pointer_move(RhRuntime *r,float x,float y,uint32_t now){
             if(r->aux_mode==1&&n>0&&fabsf(y-r->pointer_last_y)>=42){int next=r->aux_focus+(int)((r->pointer_last_y-y)/42);r->aux_focus=next<0?0:next>=n?n-1:next;r->pointer_last_y=y;}}
         r->pointer_last_x=x;return;
     }
+    if(r->menu_open){
+        /* Sidebar owns its direct-touch stream: no underlying shelf scrolling.
+         * Move focus by row-sized steps, so the existing scroll spring keeps
+         * Settings and streaming items reachable on shorter screens. */
+        if(dx*dx+dy*dy>32.f*32.f)r->pointer_moved=1;
+        if(r->pointer_moved&&r->pointer_row==-4&&r->pointer_col!=-2&&fabsf(dy)>=fabsf(dx)){
+            const float step=RH_TV_LINHA_H*.9f;
+            float delta=r->pointer_last_y-y;
+            while(fabsf(delta)>=step){
+                int direction=delta>0?1:-1;
+                r->menu_index=menu_move(r,direction);
+                r->pointer_last_y-=direction*step;
+                delta=r->pointer_last_y-y;
+            }
+        }
+        r->pointer_last_x=x;return;
+    }
     if(r->ctx_open||r->control_open){
         if(dx*dx+dy*dy>32.f*32.f)r->pointer_moved=1;
         if(r->ctx_open==CTX_SIZE&&r->pointer_row==-5&&r->pointer_col==3&&r->pointer_moved)context_resize_x(r,x);

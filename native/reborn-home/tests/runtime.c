@@ -100,8 +100,11 @@ int main(int argc,char **argv){
     assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_key(r,RH_NAV_LEFT,1,0,0)==RH_HOME_MOVED);
-    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
-    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_frame(r,320,180,17000,.016f,&frame));
+    /* Direct touch must advance the sidebar, not the hero or Home shelf. */
+    rh_runtime_touch(r,0,RH_TOUCH_DOWN,1,.1f,.40f,17001);
+    rh_runtime_touch(r,0,RH_TOUCH_MOVE,1,.1f,.25f,17080);
+    rh_runtime_touch(r,0,RH_TOUCH_UP,1,.1f,.25f,17100);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==101);
     before=actions;
     assert(rh_runtime_activate(r,0)&&actions==before+1&&last.kind==RH_ACTION_HERO&&last.epoch==7&&last.revision==1);
