@@ -102,6 +102,7 @@ internal class NativeHomeSurface(
         if(e==null)it.pending=wire else check(e.submit(wire))
     }
     fun top()=post { it.engine?.top() }
+    fun openAux(mode:Int)=post { it.engine?.openAux(mode) }
     fun menuMask(mask:Int)=post { it.menuMask=mask;it.engine?.menuMask(mask) }
     private var lastClockState:Pair<Int,Int>?=null
     fun clockState(flags:Int,state:Int){
@@ -163,7 +164,7 @@ internal class NativeHomeSurface(
         if(event.keyCode==KeyEvent.KEYCODE_CHANNEL_UP){
             if(event.action==KeyEvent.ACTION_DOWN&&event.repeatCount==0){
                 channelArmed=true;channelFired=false;val now=event.eventTime
-                post { it.engine?.hold(true,now) };main.postDelayed(channelHold,600L)
+                post { it.engine?.hold(true,now,true) };main.postDelayed(channelHold,600L)
             }else if(event.action==KeyEvent.ACTION_UP){
                 main.removeCallbacks(channelHold);val now=event.eventTime
                 post { it.engine?.hold(false,now) }

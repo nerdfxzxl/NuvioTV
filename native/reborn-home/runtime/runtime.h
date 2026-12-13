@@ -28,6 +28,8 @@ void rh_runtime_menu_mask(RhRuntime *r,int mask);
 void rh_runtime_accent(RhRuntime *r,unsigned color);
 void rh_runtime_profile(RhRuntime *r,const char *name,const char *avatar,unsigned color);
 void rh_runtime_host_hold(RhRuntime *r,int down,uint32_t now);
+void rh_runtime_host_hold_kind(RhRuntime *r,int down,uint32_t now,int channel);
+void rh_runtime_open_aux(RhRuntime *r,int mode);
 void rh_runtime_clock_state(RhRuntime *r,int flags,int state);
 int rh_runtime_clock_command(RhRuntime *r,int held);
 float rh_runtime_hold_progress(RhRuntime *r,uint32_t now);

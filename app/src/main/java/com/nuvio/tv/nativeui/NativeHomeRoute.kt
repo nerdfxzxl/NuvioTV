@@ -258,6 +258,15 @@ internal fun NativeHomeRoute(
         val scrollToTop by viewModel.scrollToTopTrigger.collectAsStateWithLifecycle()
         var observedTop by remember { mutableStateOf(scrollToTop) }
         LaunchedEffect(scrollToTop){if(observedTop!=scrollToTop){observedTop=scrollToTop;surface.top()}}
+        val destination by NativeHomeDestinationRequest.request.collectAsStateWithLifecycle()
+        LaunchedEffect(destination,ready,acknowledged,presented,resumed,profile){
+            val d=destination?:return@LaunchedEffect
+            if(d.first!=profile){if(NativeHomeDestinationRequest.request.value==d)NativeHomeDestinationRequest.request.value=null;return@LaunchedEffect}
+            if(ready&&acknowledged&&presented&&resumed&&NativeHomeDestinationRequest.request.value==d){
+                auxMode=d.second;auxReload++;preview=null;surface.openAux(d.second)
+                NativeHomeDestinationRequest.request.value=null
+            }
+        }
         val modal=cwTarget!=null||uiState.showPosterListPicker||uiState.posterListPickerRemovalConfirmations.isNotEmpty()
         val previewEnabled=ready&&resumed&&!sidebar&&!modal&&auxMode==0&&uiState.focusedPosterBackdropTrailerEnabled
         val selected=preview

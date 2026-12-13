@@ -166,9 +166,10 @@ JNIEXPORT void JNICALL JNI_FN(nativeProfile)(JNIEnv *e,jobject obj,jlong handle,
     if(n)(*e)->ReleaseStringUTFChars(e,name,n);
     if(a)(*e)->ReleaseStringUTFChars(e,avatar,a);
 }
-JNIEXPORT void JNICALL JNI_FN(nativeHold)(JNIEnv *e,jobject obj,jlong handle,jboolean down,jlong now){
-    (void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_host_hold(h->runtime,down,(uint32_t)now);
+JNIEXPORT void JNICALL JNI_FN(nativeHold)(JNIEnv *e,jobject obj,jlong handle,jboolean down,jlong now,jboolean channel){
+    (void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_host_hold_kind(h->runtime,down,(uint32_t)now,channel);
 }
+JNIEXPORT void JNICALL JNI_FN(nativeOpenAux)(JNIEnv *e,jobject obj,jlong handle,jint mode){(void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_open_aux(h->runtime,mode);}
 
 JNIEXPORT void JNICALL JNI_FN(nativeClockState)(JNIEnv *e,jobject obj,jlong handle,jint flags,jint state){(void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_clock_state(h->runtime,flags,state);}
 JNIEXPORT void JNICALL JNI_FN(nativeClockCommand)(JNIEnv *e,jobject obj,jlong handle,jboolean held){(void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_clock_command(h->runtime,held);}

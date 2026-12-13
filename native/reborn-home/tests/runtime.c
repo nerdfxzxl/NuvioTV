@@ -42,7 +42,7 @@ int main(int argc,char **argv){
     RhCardRect opt=rh_ctx_rect((RhCardRect){400,200,200,300},1920,1080,420,400,30);
     assert(opt.x==630&&opt.y==150&&opt.w==420&&opt.h==400);
     RhCardRect info;assert(rh_ctx_info_rect((RhCardRect){400,200,200,300},1920,1080,&opt,&info));
-    assert(info.x==400&&info.w==500&&opt.x==912);
+    assert(info.x==400&&info.y==200&&info.w==200&&info.h==300&&opt.x==612);
     assert(!rh_ctx_info_rect((RhCardRect){10,100,200,300},600,1080,&opt,&info));
     assert(rh_style_index(11)==9&&!rh_style_visible(9)&&!rh_style_visible(10));
     assert(rh_dp_to_milli(126)==1000&&rh_milli_to_dp(1000)==126&&rh_dp_to_milli(340)==2698);
@@ -74,6 +74,7 @@ int main(int argc,char **argv){
     int before=actions;
     rh_runtime_host_hold(r,1,1000);assert(rh_runtime_hold_progress(r,1299)==0);assert(fabsf(rh_runtime_hold_progress(r,1450)-.5f)<.01f);
     rh_runtime_host_hold(r,0,1450);assert(rh_runtime_hold_progress(r,1540)==0);
+    rh_runtime_host_hold_kind(r,1,2000,0);assert(rh_runtime_hold_progress(r,2199)==0);assert(fabsf(rh_runtime_hold_progress(r,2450)-.5f)<.01f);rh_runtime_host_hold_kind(r,0,2450,0);
     assert(fabsf(rh_hero_focus_scale(1,1,0,0)-1)<.001f);
     assert(fabsf(rh_hero_focus_scale(1,1,400,0)-1.3f)<.001f);
     assert(rh_hero_focus_scale(1.3f,0,400,0)==1.f);

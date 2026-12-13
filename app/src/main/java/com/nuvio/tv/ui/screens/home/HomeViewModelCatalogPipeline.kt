@@ -441,6 +441,10 @@ internal fun HomeViewModel.loadCatalogPipeline(
                 HomeViewModel.TAG,
                 "Loading home catalog addonId=${addon.id} addonName=${addon.name} type=${catalog.apiType} catalogId=${catalog.id} catalogName=${catalog.name} supportsSkip=$supportsSkip skipStep=$skipStep"
             )
+            var attempts=0
+            var retry: Boolean
+            do {
+            retry=false
             catalogRepository.getCatalog(
                 addonBaseUrl = addon.baseUrl,
                 addonId = addon.id,
@@ -495,6 +499,11 @@ internal fun HomeViewModel.loadCatalogPipeline(
                         // pendingCatalogLoads==0 trigger the update.
                     }
                     is NetworkResult.Error -> {
+                        val code=result.code
+                        if(!hasCountedCompletion&&attempts==0&&(code==null||code==408||code==429||code>=500)){
+                            retry=true
+                            return@collect
+                        }
                         val errorKey = catalogKey(
                             addonId = addon.id,
                             type = catalog.apiType,
@@ -525,6 +534,8 @@ internal fun HomeViewModel.loadCatalogPipeline(
                     }
                 }
             }
+            if(retry){attempts++;delay(1500)}
+            }while(retry&&generation==catalogLoadGeneration)
         }
     }
     registerCatalogLoadJob(loadJob)

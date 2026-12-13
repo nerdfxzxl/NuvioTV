@@ -89,3 +89,9 @@ internal object NativePlaybackNotice {
     fun dismiss(profile:Int){if(state.value?.profile==profile)state.value=null}
     fun clearOther(profile:Int){if(playing?.profile!=profile)playing=null;if(state.value?.profile!=profile)state.value=null}
 }
+
+/** Profile-owned navigation request for a native auxiliary screen from the host drawer. */
+internal object NativeHomeDestinationRequest {
+    val request=kotlinx.coroutines.flow.MutableStateFlow<Pair<Int,Int>?>(null)
+    fun open(profile:Int,mode:Int){if(mode in 1..2)request.value=profile to mode}
+}

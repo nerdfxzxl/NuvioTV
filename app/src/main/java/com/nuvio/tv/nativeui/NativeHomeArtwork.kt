@@ -28,6 +28,7 @@ internal class NativeHomeArtwork(
         profileArt=p;return p?.first.orEmpty()
     }
     private val icons=mapOf(
+        "8a67d4390ce4dff3c993a7d5fde93fffbb8ecb1c000000000000000000000000" to "file:///android_asset/reborn-home/icons/imdb_supplied.png",
         "abb4ed88a18ebee201dfc2f2c37aeb47b99418ad000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_home.png",
         "6e8730551d2a431e9d9574da9dd01e3b827584d2000000000000000000000000" to "file:///android_asset/reborn-home/icons/portal.png",
         "9d8d097db1ba9f439e1a6b284b1829e865a8db82000000000000000000000000" to "file:///android_asset/reborn-home/icons/menu_library.png",
