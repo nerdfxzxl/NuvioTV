@@ -34,7 +34,7 @@ struct RhRuntime {
     RhGesture gesture;
     uint32_t now,ok_since;
     int ok_down,ok_long,gesture_enabled,clock_focus;
-    float clock_w,clock_h,clock_vw,clock_vh,clock_alpha,control_alpha;
+    float clock_w,clock_h,clock_vw,clock_vh,clock_alpha,control_alpha,clock_modal_alpha;
     int control_open,control_focus,control_flags,control_edit,clock_state;
     unsigned control_order;
     uint32_t clock_notice_since;
@@ -1228,12 +1228,12 @@ static void context_size_draw(RhRuntime *r,float a){
     context_hit(r,r->ctx_track,3);context_hit(r,(RhCardRect){q.x,q.y+h-40,q.w,40},4);
 }
 static const char *context_name(RhRuntime *r,const RhServiceCard *c,int op){
-    static const char *names[]={"Go to details","Save / remove","Row style","Resume","Start from beginning","Choose stream","Mark as watched","Instant focus: Off","Mark as watched","Dismiss"};
+    static const char *names[]={"Go to details","Save","Row style","Resume","Start from beginning","Choose stream","Mark as watched","Instant focus: Off","Mark as watched","Dismiss"};
     int flags=c->title_flags;
     if(op==CTX_TITLE_OPTIONS){
         if(flags&RH_TITLE_LIBRARY_PENDING)return "Updating library...";
         if(flags&RH_TITLE_REMOTE_LISTS)return "Manage lists";
-        if(flags&RH_TITLE_SAVED_KNOWN)return flags&RH_TITLE_SAVED?"Remove from library":"Save to library";
+        if(flags&RH_TITLE_SAVED_KNOWN)return flags&RH_TITLE_SAVED?"Remove from saved":"Save";
     }
     if(op==CTX_TITLE_HISTORY){
         if(flags&RH_TITLE_WATCHED_PENDING)return "Updating history...";
@@ -1243,7 +1243,7 @@ static const char *context_name(RhRuntime *r,const RhServiceCard *c,int op){
     return names[op];
 }
 static void context_draw(RhRuntime *r){
-    if(!r->ctx_open||!context_valid(r))return;
+    if(!r->ctx_open||!context_valid(r)||r->clock_ctx)return;
     const RhGeometry *g=&r->session.config.geometry;
     const RhServiceCard *c=context_card(r);
     int reduced=r->session.config.reduced;float dt=r->frame_dt;
@@ -1391,14 +1391,26 @@ static void clock_draw(RhRuntime *r){
     int visible=panel||!r->menu_open||progress>0,reduced=r->session.config.reduced;
     r->control_alpha=reduced?(float)panel:anim_mola(r->control_alpha,(float)panel,r->frame_dt,10);
     const RhServiceCard *resume=(!notice&&!activity&&!panel)?clock_resume(r):NULL;
+    int modal=r->clock_ctx&&r->ctx_open&&context_valid(r);
+    if(modal)resume=context_card(r);
+    r->clock_modal_alpha=reduced?(float)modal:anim_mola(r->clock_modal_alpha,(float)modal,r->frame_dt,10);
     const char *caption=notice?r->clock_notice:activity?"Loading catalogs...":resume?"Resume":value;
     RhTextLine line=rh_text_line(r->text,TXT_PG_RELOGIO,caption,1,0xffffff);
     if(!line.tex)return;
-    float goal=panel?fminf(492,g->width-2*NV_ILHA_MARGEM_D):fmaxf(NV_ILHA_REP_W,line.w+48),drop=NV_ILHA_H*.6f;
-    if(resume)goal=fminf(492,g->width-2*NV_ILHA_MARGEM_D);
+    RhTextLine tm=rh_text_line(r->text,TXT_PG_RELOGIO,value,1,0xf4f5f8);
+    RhTextLine title={0},detail={0};char remaining[64];
+    float maxw=fmaxf(100,g->width-2*NV_ILHA_MARGEM_D);
+    float goal=panel?fminf(492,maxw):fminf(maxw,line.w+44),drop=NV_ILHA_H*.6f;
+    if(resume){
+        snprintf(remaining,sizeof remaining,"%d min left",resume->remaining_min);
+        title=rh_text_line(r->text,TXT_BODY,resume->title,1,0xf0f2f6);
+        detail=rh_text_line(r->text,TXT_CAPTION2,remaining,1,0xb0b4be);
+        goal=fminf(maxw,44+tm.w+28+1.5f+30+12+fminf(300,title.w)+10+detail.w);
+    }
+    if(modal)goal=fminf(1120,maxw);
     int ids[7],n=control_items(r,ids),rows=(n+2)/3;
     float panel_h=NV_ILHA_H+20+rows*104+(rows-1)*10+20+30;
-    float goal_h=panel?panel_h:resume?116:(activity||notice?NV_ILHA_H_ABERTA:NV_ILHA_H);
+    float goal_h=modal?fminf(414,g->height-2*NV_ILHA_Y):panel?fminf(panel_h,g->height-2*NV_ILHA_Y):(resume||activity||notice?NV_ILHA_H_ABERTA:NV_ILHA_H);
     if(r->clock_w<=0)r->clock_w=r->clock_h=drop;
     r->clock_w=clock_spring(&r->clock_vw,r->clock_w,visible?goal:drop,r->frame_dt,reduced);
     r->clock_h=clock_spring(&r->clock_vh,r->clock_h,visible?goal_h:drop,r->frame_dt,reduced);
@@ -1406,30 +1418,67 @@ static void clock_draw(RhRuntime *r){
     float alpha=anim_clamp(r->clock_alpha,0,1),w=fmaxf(1,r->clock_w),h=fmaxf(1,r->clock_h);
     if(alpha<.005f)return;
     RhCardRect q={g->width-NV_ILHA_MARGEM_D-w,NV_ILHA_Y,w,h};
-    float radius=fminf(h*.5f,anim_mistura(NV_ILHA_H*.5f,32,r->control_alpha));
+    float morph=fmaxf(r->control_alpha,r->clock_modal_alpha);
+    float radius=fminf(h*.5f,anim_mistura(h*.5f,30,morph));
     if(panel)control_hit(r,(RhCardRect){0,0,g->width,g->height},-1);
-    if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,radius,.62f,alpha,!panel,1))
+    if(modal)context_hit(r,(RhCardRect){0,0,g->width,g->height},-1);
+    if(morph>.001f)solid(r,(RhCardRect){0,0,g->width,g->height},0,0,.40f*morph*alpha);
+    /* ilha.c: repouso uses gfx_chrome / bar material. Expanded modal uses
+     * the same surface with panel density .88, not a second overlay. */
+    if(!rh_gl_glass(&r->gl,q.x,q.y,q.w,q.h,radius,morph>.01f?.88f:.80f,alpha,morph<.01f,1))
         solid(r,q,radius,.10f,.88f*alpha);
-    if(r->clock_focus&&!panel){
+    if(modal){
+        float ca=alpha*anim_clamp((r->clock_modal_alpha-.55f)/.40f,0,1);
+        rh_gl_push_clip(&r->gl,q.x+6,q.y,q.w-12,q.h);
+        float pad=32,aw=fminf(480,(q.w-3*pad)*.48f),ah=aw*9/16;
+        if(aw>60&&ca>.001f&&resume){
+            RhCardRect art={q.x+pad,q.y+pad,aw,ah};
+            artwork(r,first(resume->backdrop,resume->poster),art,0,4,ca,1,18);
+            float x=art.x+aw+pad,tw=q.x+q.w-pad-x,y=q.y+pad;
+            logo_or_title(r,resume,x,y+80,fminf(380,tw),80,ca,4);
+            char meta[128];snprintf(meta,sizeof meta,"Resume · %d min left",resume->remaining_min);
+            label(r,meta,TXT_ILHA_META,x,y+94,tw,.78f*ca);
+            bounded_synopsis(r,resume->synopsis,TXT_ILHA_TEXTO,x,y+134,tw,fmaxf(0,q.h-220),4,.85f*ca);
+            float by=q.y+q.h-pad-56,bw=(q.w-2*pad-24)/3;
+            const char *names[3]={"Resume","Go to details","Dismiss"};
+            for(int i=0;i<3;i++){
+                RhCardRect b={q.x+pad+i*(bw+12),by,bw,56};
+                float f=r->ctx_focus==i?1:0;
+                solid(r,b,28,1,(.10f+.24f*f)*ca);
+                centered(r,names[i],TXT_G21B,b.x,b.y+14,b.w,ca);
+                if(ca>.5f)context_hit(r,b,i);
+            }
+            if(ca>.5f)context_hit(r,q,-2);
+            /* Re-register buttons last so hit-testing favors them. */
+            if(ca>.5f)for(int i=0;i<3;i++)context_hit(r,(RhCardRect){q.x+pad+i*(bw+12),by,bw,56},i);
+        }
+        rh_gl_pop_clip(&r->gl);return;
+    }
+    if(r->clock_focus&&!panel&&!modal){
         RhGlDraw ring=draw(q,GFX_ANEL,alpha,h*.5f);ring.par[0]=2/h;(void)rh_gl_draw(&r->gl,&ring);
     }
     /* central_segurar_pintar: clip an accent-colored pill to its progress. */
-    if(progress>.001f&&!panel){
+    if(progress>.001f&&!panel&&!modal){
         rh_gl_push_clip(&r->gl,q.x,q.y,q.w*progress,q.h);
         RhGlDraw fill=draw(q,GFX_COR,alpha*.85f,radius);fill.color[0]=fill.color[1]=fill.color[2]=.94f;
         (void)rh_gl_draw(&r->gl,&fill);rh_gl_pop_clip(&r->gl);
     }
     float content=alpha*anim_clamp((w-line.w)/48,0,1);
     if(!panel&&r->control_alpha<.1f){
-        if(resume&&w>220&&h>94){
-            RhCardRect art={q.x+16,q.y+16,112,h-32};
-            artwork(r,first(resume->backdrop,resume->poster),art,0,4,alpha,1,12);
-            float x=q.x+142,tw=w-158;
-            label(r,resume->title,TXT_ILHA_NOME,x,q.y+14,tw,alpha);
-            char detail[64];snprintf(detail,sizeof detail,"Resume · %d min left",resume->remaining_min);
-            label(r,detail,TXT_ILHA_APOIO,x,q.y+50,tw,alpha);
-            solid(r,(RhCardRect){x,q.y+h-20,tw,4},2,.3f,alpha);
-            solid(r,(RhCardRect){x,q.y+h-20,tw*resume->progress/100.f,4},2,1,alpha);
+        if(resume&&w>tm.w+100&&h>=44){
+            /* ilha.c larguraCartao / desenharCartao, measured inline. */
+            float x=q.x+22,yc=q.y+h*.5f,ca=alpha*anim_clamp((w/goal-.75f)*4,0,1);
+            rh_gl_push_clip(&r->gl,q.x+6,q.y,q.w-12,q.h);
+            if(tm.tex)(void)rh_text_draw(r->text,tm,x,yc-tm.h*.5f,ca);
+            x+=tm.w+14;solid(r,(RhCardRect){x,yc-13,1.5f,26},0,1,.22f*ca);x+=15.5f;
+            artwork(r,first(resume->poster,resume->backdrop),(RhCardRect){x,yc-22,30,44},0,4,ca,1,6);
+            x+=42;
+            float tw=fmaxf(0,q.x+w-22-x),titlew=fminf(300,fmaxf(0,tw-detail.w-10));
+            menu_label(r,resume->title,TXT_BODY,x,yc-3,titlew,1,0xf0f2f6,ca);
+            if(detail.tex&&titlew+10+detail.w<=tw)(void)rh_text_draw(r->text,detail,x+titlew+10,yc-3-detail.h*.5f,ca);
+            solid(r,(RhCardRect){x,q.y+h-12,tw,3},1.5f,1,.14f*ca);
+            if(tw*resume->progress/100.f>3)solid(r,(RhCardRect){x,q.y+h-12,tw*resume->progress/100.f,3},1.5f,1,ca);
+            rh_gl_pop_clip(&r->gl);
         }else if(content>.01f&&w>=line.w&&h>=line.h)(void)rh_text_draw(r->text,line,q.x+(w-line.w)*.5f,q.y+(h-line.h)*.5f,content);
         if(activity&&!notice){
             float f=(sinf((float)r->now*.004f)+1)*.5f;
@@ -1754,7 +1803,7 @@ void rh_runtime_cancel_input(RhRuntime *r){
 static void gesture_emit(void *user,RhKey key,int down,int repeat){
     RhRuntime *r=user;
     if(key==RH_OK){
-        if(down){r->ok_down=1;r->ok_since=r->now;r->ok_long=0;}
+        if(down&&!r->ok_down){r->ok_down=1;r->ok_since=r->now;r->ok_long=0;r->hold_fade=0;}
         else if(r->ok_down){int long_press=r->ok_long;r->hold_fade=long_press?1:rh_runtime_hold_progress(r,r->now);r->hold_fade_since=r->now;r->ok_down=0;r->ok_long=0;if(!long_press)(void)rh_runtime_activate(r,0);}
         return;
     }
@@ -1804,7 +1853,7 @@ void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,flo
     if(event==RH_TOUCH_DOWN){
         if(r->pointer_down){rh_runtime_cancel_input(r);return;}
         r->pointer_stopped=r->pointer_inertia;r->pointer_inertia=0;r->pointer_down=1;
-        r->pointer_moved=r->pointer_long=0;r->pointer_since=r->pointer_move_ms=now;
+        r->pointer_moved=r->pointer_long=0;r->hold_fade=0;r->pointer_since=r->pointer_move_ms=now;
         r->pointer_scroll=RH_SCROLL_NONE;r->pointer_velocity=r->pointer_hero_dx=0;
         r->pointer_finger=finger;r->pointer_revision=r->active->revision;
         r->pointer_x=r->pointer_last_x=x;r->pointer_y=r->pointer_last_y=y;

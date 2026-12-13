@@ -124,3 +124,6 @@ Host artwork tokens now represent ordered, bounded candidate lists, without expo
 
 ## #51 physical visual recovery (staged)
 Approved immersive hero removes the action button, uses a viewport-relative 22% logo, 30% focus enlargement and 400 ms focus-only overshoot with 520 ms slide/fade; sidebar and clock own visual focus exclusively. Correct original logo placement, compact options order/header and top-aligned info pane; remove the erroneous white overlay. Restore Legacy's 300ms hold dead zone and 90ms release fade, using neutral foreground rather than avatar color. This is a native adaptation, not a claim of device acceptance.
+
+## #51 recovery: Dynamic Island
+Port measured idle/inline clock geometry from ilha.c (44px horizontal padding, 30x44 cover, 14px divider gaps), use bar chrome at rest, one 1120x414 modal with bounded screen placement and glass veil. Resume modal no longer draws a poster context menu or overlaps the clock. Restore Legacy hold timing. Native fallback uses neutral white accent until a dedicated app accent is wired.
