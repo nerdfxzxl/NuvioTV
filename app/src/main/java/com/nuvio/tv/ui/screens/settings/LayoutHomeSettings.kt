@@ -198,6 +198,18 @@ internal fun LayoutHomeContentSection(
             onEvent(LayoutSettingsEvent.SetHomeImdbRatingsVisibility(visibility))
         }
     )
+    SettingsToggleRow(
+        title = "IMDb rating on focused portrait",
+        subtitle = "Show rating when a portrait poster is focused.",
+        checked = (uiState.nativePresentation and 1) != 0,
+        onToggle = { onEvent(LayoutSettingsEvent.SetNativePresentationFlag(1, (uiState.nativePresentation and 1) == 0)) }
+    )
+    SettingsToggleRow(
+        title = "IMDb rating on all posters",
+        subtitle = "Show ratings even on unfocused posters.",
+        checked = (uiState.nativePresentation and 2) != 0,
+        onToggle = { onEvent(LayoutSettingsEvent.SetNativePresentationFlag(2, (uiState.nativePresentation and 2) == 0)) }
+    )
     // Grid only shows descriptions in the hero carousel, Classic also in expanded cards.
     if (
         uiState.selectedLayout == HomeLayout.MODERN ||

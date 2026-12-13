@@ -97,6 +97,16 @@ class LayoutPreferenceDataStore @Inject constructor(
         store(profileId).edit { it[booleanPreferencesKey("reborn_native_instant_focus")]=value }
     }
 
+    private val nativePresentationKey = intPreferencesKey("reborn_native_presentation")
+    internal val nativePresentation: Flow<Int> = profileFlow { it[nativePresentationKey] ?: 13 }
+    internal suspend fun setNativePresentationFlag(bit:Int,enabled:Boolean) {
+        if(bit !in setOf(1,2,4,8,16))return
+        store().edit { prefs ->
+            val old=prefs[nativePresentationKey] ?: 13
+            prefs[nativePresentationKey]=if(enabled) old or bit else old and bit.inv()
+        }
+    }
+
     // Ordered shortcut IDs, packed in 3-bit slots. Zero is an intentionally empty list.
     private val nativeControlKey = intPreferencesKey("reborn_native_control_order")
     private val nativeControlDefault = (1 or (2 shl 3) or (3 shl 6) or (4 shl 9) or (5 shl 12) or (6 shl 15))
