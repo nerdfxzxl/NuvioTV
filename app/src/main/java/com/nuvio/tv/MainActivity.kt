@@ -1291,7 +1291,6 @@ open class MainActivity : ComponentActivity() {
                         Box(modifier = Modifier.fillMaxSize()) {
                             RebornHomeViewport {
                             CompositionLocalProvider(LocalNavViewModelStoreOwner provides navViewModelStoreOwner) {
-                                if (modernSidebarEnabled) {
                                     ModernSidebarScaffold(
                                         longPressBackHeld = longPressBackHeld,
                                         navController = navController,
@@ -1312,26 +1311,7 @@ open class MainActivity : ComponentActivity() {
                                         onNavigate = { optimisticRoute = it },
                                         onExitApp = handleExitApp
                                     )
-                                } else {
-                                    LegacySidebarScaffold(
-                                        longPressBackHeld = longPressBackHeld,
-                                        navController = navController,
-                                        startDestination = startDestination,
-                                        currentRoute = currentRoute,
-                                        rootRoutes = rootRoutes,
-                                        drawerItems = drawerItems,
-                                        selectedDrawerRoute = selectedDrawerRoute,
-                                        sidebarCollapsed = sidebarCollapsed,
-                                        hideBuiltInHeaders = false,
-                                        activeProfileName = activeProfile?.name ?: "",
-                                        activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
-                                        activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
-                                        showProfileSelector = profiles.size > 1,
-                                        onSwitchProfile = handleSwitchProfile,
-                                        onNavigate = { optimisticRoute = it },
-                                        onExitApp = handleExitApp
-                                    )
-                                }
+
                             }
                             }
 
@@ -2053,7 +2033,8 @@ private fun ModernSidebarScaffold(
     val showSidebar = currentRoute in rootRoutes && currentRoute != Screen.Home.route
     val sidebarTokens = NuvioComponents.tokens.sidebar
     val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth
-    val openSidebarWidth = sidebarTokens.expandedWidth
+    val rhScale = (LocalConfiguration.current.screenHeightDp / 1080f * .9f).coerceIn(.25f,1.2f)
+    val openSidebarWidth = (431f*rhScale).dp
 
     val focusManager = LocalFocusManager.current
     val isRtl = isRtlLayout()
@@ -2340,14 +2321,14 @@ private fun ModernSidebarScaffold(
         }
 
         if (showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) {
-            val panelShape = RoundedCornerShape(sidebarTokens.panelRadius)
+            val panelShape = RoundedCornerShape((40f*rhScale).dp)
             val showExpandedPanel = isSidebarExpanded || sidebarShowExpandedPanel
 
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .width(openSidebarWidth)
-                    .padding(start = NuvioTheme.spacing.lg - NuvioTheme.spacing.xxs, top = NuvioTheme.spacing.lg, bottom = NuvioTheme.spacing.md, end = NuvioTheme.spacing.sm)
+                    .padding(start = (38f*rhScale).dp, top = (38f*rhScale).dp, bottom = (38f*rhScale).dp, end = (38f*rhScale).dp)
                     .graphicsLayer {
                         val progress = sidebarExpandProgress
                         alpha = sidebarSurfaceAlpha
@@ -2408,7 +2389,8 @@ private fun ModernSidebarScaffold(
                     }
             ) {
                 if (showExpandedPanel) {
-                    ModernSidebarBlurPanel(
+                    RebornLegacySidebarPanel(
+                        scale = rhScale,
                         drawerItems = drawerItems,
                         selectedDrawerRoute = selectedDrawerRoute,
                         keepSidebarFocusDuringCollapse = keepSidebarFocusDuringCollapse,
@@ -2478,6 +2460,96 @@ private fun ModernSidebarScaffold(
                 )
             }
         }
+    }
+}
+
+/** Android host adapter of menu.c Dynamic panel geometry. The existing
+ * NavHost and route focus requesters remain the only navigation owner.
+ * The native Home still uses its GLES framebuffer material; these Compose
+ * pages use the host Haze backdrop because their pixels are not in GLES. */
+@Composable
+private fun RebornLegacySidebarPanel(
+    scale:Float,
+    drawerItems:List<DrawerItem>,
+    selectedDrawerRoute:String?,
+    keepSidebarFocusDuringCollapse:Boolean,
+    sidebarLabelAlpha:Float,
+    sidebarIconScale:Float,
+    sidebarExpandProgress:Float,
+    blurEnabled:Boolean,
+    sidebarHazeState:HazeState,
+    panelShape:RoundedCornerShape,
+    drawerItemFocusRequesters:Map<String,FocusRequester>,
+    onDrawerItemFocused:(Int)->Unit,
+    onDrawerItemClick:(String)->Unit,
+    activeProfileName:String,
+    activeProfileColorHex:String,
+    activeProfileAvatarImageUrl:String?,
+    showProfileSelector:Boolean,
+    onSwitchProfile:()->Unit
+){
+    val nativeOrder=listOf(Screen.Home.route,Screen.Search.route,Screen.Discover.route,Screen.Calendar.route,Screen.Library.route,Screen.Settings.route)
+    val items=drawerItems.sortedBy { item->nativeOrder.indexOf(item.route).let { if(it<0)Int.MAX_VALUE else it } }
+    var clock by remember { mutableStateOf("") }
+    LaunchedEffect(Unit){
+        while(true){
+            clock=java.text.SimpleDateFormat("h:mm a",java.util.Locale.getDefault()).format(java.util.Date())
+            delay(15000)
+        }
+    }
+    Column(
+        modifier=Modifier.fillMaxWidth().clip(panelShape)
+            .then(if(blurEnabled) Modifier.hazeEffect(state=sidebarHazeState){blurRadius=(24*scale).dp;inputScale=HazeInputScale.Fixed(.66f)} else Modifier)
+            .background(Color(0xE0111216),panelShape)
+            .border((1.5f*scale).dp,Color.White.copy(alpha=.18f),panelShape)
+            .padding(horizontal=(18f*scale).dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement=Arrangement.spacedBy((5f*scale).dp)
+    ){
+        Row(Modifier.fillMaxWidth().height((115f*scale).dp)
+            .clip(RoundedCornerShape(50))
+            .focusProperties { canFocus=showProfileSelector&&keepSidebarFocusDuringCollapse }
+            .onFocusChanged { if(it.hasFocus)onDrawerItemFocused(drawerItems.size) }
+            .then(if(showProfileSelector) Modifier.clickable(onClick=onSwitchProfile) else Modifier),
+            verticalAlignment=Alignment.CenterVertically){
+            ProfileAvatarCircle(name=activeProfileName,colorHex=activeProfileColorHex,
+                size=(44f*scale).dp,avatarImageUrl=activeProfileAvatarImageUrl,imageCrossfade=false)
+            Spacer(Modifier.width((16f*scale).dp))
+            Text(activeProfileName.ifBlank { "Profile" },modifier=Modifier.weight(1f),fontSize=(25f*scale).sp,
+                maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xFFF4F5F8))
+            Text(clock,fontSize=(22f*scale).sp,color=Color(0xFFC8C8C8),maxLines=1)
+        }
+        items.forEach { item ->
+            key(item.route){
+                var focused by remember { mutableStateOf(false) }
+                val f by animateFloatAsState(if(focused)1f else 0f,tween(160),label="legacyFocus")
+                val selected=selectedDrawerRoute==item.route
+                val capsule=RoundedCornerShape(50)
+                val ink=if(f>.5f)Color(0xFF161616) else Color(0xFFEBEBEB)
+                Card(onClick={onDrawerItemClick(item.route)},
+                    modifier=Modifier.fillMaxWidth().height((74f*scale).dp)
+                        .focusRequester(drawerItemFocusRequesters.getValue(item.route))
+                        .focusProperties { canFocus=keepSidebarFocusDuringCollapse }
+                        .onFocusChanged { focused=it.hasFocus;if(it.hasFocus)onDrawerItemFocused(drawerItems.indexOf(item)) },
+                    shape=CardDefaults.shape(capsule),
+                    colors=CardDefaults.colors(containerColor=Color.Transparent,focusedContainerColor=Color.Transparent),
+                    scale=CardDefaults.scale(focusedScale=1f,pressedScale=1f),
+                    border=CardDefaults.border(border=androidx.tv.material3.Border.None,focusedBorder=androidx.tv.material3.Border.None)
+                ){
+                    Row(Modifier.fillMaxSize().background(Color.White.copy(alpha=if(selected).12f+.86f*f else .98f*f),capsule)
+                        .padding(horizontal=(9f*scale).dp),verticalAlignment=Alignment.CenterVertically){
+                        Box(Modifier.size((46f*scale).dp).background((if(f>.5f)Color.Black else Color.White).copy(alpha=if(f>.5f).07f else .16f),RoundedCornerShape(50)),
+                            contentAlignment=Alignment.Center){
+                            DrawerItemIcon(iconRes=item.iconRes,icon=item.icon,tint=ink,modifier=Modifier.size((28f*scale).dp))
+                        }
+                        Spacer(Modifier.width((20f*scale).dp))
+                        Text(if(item.route==Screen.Discover.route)"Explore" else item.label,color=ink,
+                            fontSize=(30f*scale).sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height((9f*scale).dp))
     }
 }
 
