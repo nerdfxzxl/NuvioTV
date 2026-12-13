@@ -103,7 +103,9 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
                     append(opaque(c.stableKey()),c.catalogName,"",NativeRowKind.LOADING,NativeRowTarget.Loading(key),emptyList())
                     continue
                 }
-                val repair=c.catalogName.trim().let { it.equals("Latest Malayalam",true)||it.equals("Latest Indian",true) }
+                val repair=c.catalogName.trim().replace(Regex("\\s+")," ").let { name ->
+                    listOf("Latest Malayalam","Latest Indian","Latest Malayalam Movies","Latest Indian Movies").any { name.equals(it,true) }
+                }
                 val cards=real.take(remaining).map { item ->
                     val key="${item.apiType}|${item.id}"
                     val n=seen.getOrDefault(key,0);seen[key]=n+1;title(item,c.addonBaseUrl,n,repair=repair)

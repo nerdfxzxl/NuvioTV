@@ -277,7 +277,8 @@ data class DrawerItem(
     val route: String,
     val label: String,
     val iconRes: Int? = null,
-    val icon: ImageVector? = null
+    val icon: ImageVector? = null,
+    val streamingArtwork: String? = null
 )
 
 private data class MainUiPrefs(
@@ -1304,7 +1305,7 @@ open class MainActivity : ComponentActivity() {
                                         startDestination = startDestination,
                                         currentRoute = currentRoute,
                                         rootRoutes = rootRoutes,
-                                        drawerItems = drawerItems,
+                                        rootDrawerItems = drawerItems,
                                         selectedDrawerRoute = selectedDrawerRoute,
                                         selectedDrawerItem = selectedDrawerItem,
                                         sidebarCollapsed = sidebarCollapsed,
@@ -2024,7 +2025,7 @@ private fun ModernSidebarScaffold(
     startDestination: String,
     currentRoute: String?,
     rootRoutes: Set<String>,
-    drawerItems: List<DrawerItem>,
+    rootDrawerItems: List<DrawerItem>,
     selectedDrawerRoute: String?,
     selectedDrawerItem: DrawerItem,
     sidebarCollapsed: Boolean,
@@ -2040,19 +2041,42 @@ private fun ModernSidebarScaffold(
     onExitApp: () -> Unit
 ) {
     val showSidebar = currentRoute in rootRoutes && currentRoute != Screen.Home.route
+    // Reuse the existing Home back-stack ViewModel, not a second catalogue owner.
+    val homeEntry=remember(navController,currentRoute,activeProfileId){
+        if(showSidebar)runCatching { navController.getBackStackEntry(Screen.Home.route) }.getOrNull() else null
+    }
+    val homeState=if(homeEntry!=null){
+        val vm:com.nuvio.tv.ui.screens.home.HomeViewModel=hiltViewModel(homeEntry)
+        vm.uiState.collectAsState().value
+    }else null
+    val streamingCollection=homeState?.homeRows?.filterIsInstance<com.nuvio.tv.ui.screens.home.HomeRow.CollectionRow>()
+        ?.firstOrNull { it.collection.title.equals("Streaming",true) }?.collection
+    val streamingItems=remember(streamingCollection){streamingCollection?.let { c -> c.folders.map { f ->
+        DrawerItem(Screen.FolderDetail.createRoute(c.id,f.id),f.title,streamingArtwork=f.coverImageUrl?:c.backdropImageUrl)
+    }}.orEmpty()}
+    var streamingExpanded by remember(activeProfileId,currentRoute){mutableStateOf(false)}
+    var pendingStreamingFocus by remember(activeProfileId,currentRoute){mutableStateOf(false)}
+    val drawerItems=if(streamingExpanded)rootDrawerItems+streamingItems else rootDrawerItems
     val sidebarTokens = NuvioComponents.tokens.sidebar
     val collapsedSidebarWidth = if (sidebarCollapsed) NuvioTheme.spacing.none else sidebarTokens.collapsedWidth
     val configuration=LocalConfiguration.current
     val rhScale = (minOf(configuration.screenHeightDp / 1080f,configuration.screenWidthDp / 1920f) * .9f).coerceIn(.18f,1.2f)
     val openSidebarWidth = (355f*rhScale).dp
     val profileFocusRequester=remember { FocusRequester() }
-    val panelHeight = minOf((120f+79f*drawerItems.size+14f)*rhScale,
+    val panelHeight = minOf((120f+79f*drawerItems.size+14f+(if(streamingItems.isEmpty())0f else if(streamingExpanded)78f else 76f))*rhScale,
         (configuration.screenHeightDp-76f*rhScale).coerceAtLeast(1f)).dp
 
     val focusManager = LocalFocusManager.current
     val isRtl = isRtlLayout()
     val contentFocusRequester = remember { FocusRequester() }
     val drawerItemFocusRequesters = rememberDrawerItemFocusRequesters(drawerItems)
+    LaunchedEffect(pendingStreamingFocus,streamingExpanded,drawerItems){
+        if(pendingStreamingFocus&&streamingExpanded){
+            repeat(2){withFrameNanos { }}
+            streamingItems.firstOrNull()?.let { drawerItemFocusRequesters[it.route]?.requestFocus() }
+            pendingStreamingFocus=false
+        }
+    }
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     var isSidebarExpanded by remember { mutableStateOf(false) }
@@ -2122,6 +2146,7 @@ private fun ModernSidebarScaffold(
         }
         isSidebarExpanded = false
         sidebarCollapsePending = false
+        streamingExpanded=false
     }
 
     // Auto-collapse the expanded sidebar after a short period of inactivity.
@@ -2359,6 +2384,9 @@ private fun ModernSidebarScaffold(
                                 when {
                                     focusedDrawerIndex==sidebarTopBoundaryIndex -> Unit
                                     focusedDrawerIndex==0 && hasSidebarProfileItem -> profileFocusRequester.requestFocus()
+                                    streamingExpanded&&focusedDrawerIndex==rootDrawerItems.size -> {
+                                        rootDrawerItems.lastOrNull()?.let { drawerItemFocusRequesters[it.route]?.requestFocus() };streamingExpanded=false
+                                    }
                                     focusedDrawerIndex>0 && focusedDrawerIndex<drawerItems.size ->
                                         drawerItemFocusRequesters[drawerItems[focusedDrawerIndex-1].route]?.requestFocus()
                                 }
@@ -2367,7 +2395,9 @@ private fun ModernSidebarScaffold(
 
                             Key.DirectionDown -> {
                                 val next=if(focusedDrawerIndex==drawerItems.size && hasSidebarProfileItem)0 else focusedDrawerIndex+1
-                                drawerItems.getOrNull(next)?.let { drawerItemFocusRequesters[it.route]?.requestFocus() }
+                                if(!streamingExpanded&&next==rootDrawerItems.size&&streamingItems.isNotEmpty()){
+                                    streamingExpanded=true;pendingStreamingFocus=true
+                                }else drawerItems.getOrNull(next)?.let { drawerItemFocusRequesters[it.route]?.requestFocus() }
                                 true
                             }
 
@@ -2381,7 +2411,8 @@ private fun ModernSidebarScaffold(
                                             com.nuvio.tv.nativeui.NativeHomeDestinationRequest.open(activeProfileId,if(targetRoute==REBORN_GUIDE)1 else 2)
                                             Screen.Home.route
                                         }else targetRoute
-                                        onNavigate(route);navigateToDrawerRoute(navController,currentRoute,route)
+                                        if(targetRoute.startsWith("folder_detail/"))navController.navigate(targetRoute)
+                                        else {onNavigate(route);navigateToDrawerRoute(navController,currentRoute,route)}
                                     }
                                     pendingContentFocusTransfer = true
                                     sidebarCollapsePending = true
@@ -2399,6 +2430,10 @@ private fun ModernSidebarScaffold(
                         scale = rhScale,
                         profileFocusRequester=profileFocusRequester,
                         drawerItems = drawerItems,
+                        rootCount=rootDrawerItems.size,
+                        streamingAvailable=streamingItems.isNotEmpty(),
+                        streamingExpanded=streamingExpanded,
+                        onExpandStreaming={streamingExpanded=true;pendingStreamingFocus=true},
                         selectedDrawerRoute = selectedDrawerRoute,
                         keepSidebarFocusDuringCollapse = keepSidebarFocusDuringCollapse,
                         sidebarLabelAlpha = sidebarLabelAlpha,
@@ -2415,11 +2450,12 @@ private fun ModernSidebarScaffold(
                                 com.nuvio.tv.nativeui.NativeHomeDestinationRequest.open(activeProfileId,if(targetRoute==REBORN_GUIDE)1 else 2)
                                 Screen.Home.route
                             }else targetRoute
-                            onNavigate(route)
-                            navigateToDrawerRoute(navController,currentRoute,route)
+                            if(targetRoute.startsWith("folder_detail/"))navController.navigate(targetRoute)
+                            else {onNavigate(route);navigateToDrawerRoute(navController,currentRoute,route)}
                             pendingSidebarFocusRequest = false
                             isSidebarExpanded = false
                             sidebarCollapsePending = false
+                            streamingExpanded=false
                             pendingContentFocusTransfer = currentRoute == targetRoute
                         },
                         activeProfileName = activeProfileName,
@@ -2476,6 +2512,10 @@ private fun RebornLegacySidebarPanel(
     scale:Float,
     profileFocusRequester:FocusRequester,
     drawerItems:List<DrawerItem>,
+    rootCount:Int,
+    streamingAvailable:Boolean,
+    streamingExpanded:Boolean,
+    onExpandStreaming:()->Unit,
     selectedDrawerRoute:String?,
     keepSidebarFocusDuringCollapse:Boolean,
     sidebarLabelAlpha:Float,
@@ -2527,7 +2567,12 @@ private fun RebornLegacySidebarPanel(
                 maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xFFF4F5F8))
             Text(clock,fontSize=(23f*scale).sp,fontFamily=nativeFont,color=Color(0xFFC8C8C8),maxLines=1)
         }
-        items.forEach { item ->
+        items.forEachIndexed { index,item ->
+            if(streamingExpanded&&index==rootCount){
+                Box(Modifier.fillMaxWidth().height((73f*scale).dp).padding(start=(18f*scale).dp),contentAlignment=Alignment.BottomStart){
+                    Text("STREAMING",fontSize=(22f*scale).sp,fontFamily=nativeFont,color=Color(0xFFEBEDF3))
+                }
+            }
             key(item.route){
                 var focused by remember { mutableStateOf(false) }
                 val f by animateFloatAsState(if(focused)1f else 0f,tween(160),label="legacyFocus")
@@ -2553,7 +2598,9 @@ private fun RebornLegacySidebarPanel(
                                 Screen.Calendar.route->"menu_agenda.png";Screen.Library.route->"menu_library.png";Screen.Settings.route->"menu_settings.png"
                                 REBORN_GUIDE->"menu_guide.png";REBORN_STATS->"menu_profile.png";else->null
                             }
-                            if(asset!=null)coil3.compose.AsyncImage(model="file:///android_asset/reborn-home/icons/$asset",contentDescription=null,
+                            if(item.route.startsWith("folder_detail/")&&item.streamingArtwork!=null)coil3.compose.AsyncImage(model=item.streamingArtwork,contentDescription=null,
+                                contentScale=androidx.compose.ui.layout.ContentScale.Crop,modifier=Modifier.fillMaxSize().clip(RoundedCornerShape(50)))
+                            else if(asset!=null)coil3.compose.AsyncImage(model="file:///android_asset/reborn-home/icons/$asset",contentDescription=null,
                                 colorFilter=androidx.compose.ui.graphics.ColorFilter.tint(ink),modifier=Modifier.size((28f*scale).dp))
                             else DrawerItemIcon(iconRes=item.iconRes,icon=item.icon,tint=ink,modifier=Modifier.size((28f*scale).dp))
                         }
@@ -2562,6 +2609,13 @@ private fun RebornLegacySidebarPanel(
                             fontSize=(25f*scale).sp,fontFamily=nativeFont,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
+            }
+        }
+        if(streamingAvailable&&!streamingExpanded){
+            Row(Modifier.fillMaxWidth().height((71f*scale).dp).focusProperties { canFocus=false }.clickable(onClick=onExpandStreaming)
+                .padding(horizontal=(18f*scale).dp),verticalAlignment=Alignment.CenterVertically){
+                Text("↓",fontSize=(23f*scale).sp,color=Color(0xFFC8C8D0));Spacer(Modifier.width((16f*scale).dp))
+                Text("Scroll down for streaming",fontFamily=nativeFont,fontSize=(22f*scale).sp,color=Color(0xFFC8C8D0),maxLines=2)
             }
         }
         Spacer(Modifier.height((9f*scale).dp))
