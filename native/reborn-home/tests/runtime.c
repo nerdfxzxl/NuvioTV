@@ -16,13 +16,23 @@ static atomic_int decoded;
 static RhServiceAction last;
 static int actions;
 static RhPixels art(void *user,uint64_t epoch,uint64_t revision,const char *key,int limit){
-    (void)user;assert(epoch==7&&revision==1&&strlen(key)==64&&limit>=640);
+    (void)user;assert(epoch==7&&revision>=1&&revision<=5&&strlen(key)==64&&limit>=640);
     atomic_fetch_add(&decoded,1);
     unsigned char *p=malloc(16*16*4);assert(p);
     for(int i=0;i<256;i++){p[4*i]=0;p[4*i+1]=255;p[4*i+2]=0;p[4*i+3]=255;}
     return (RhPixels){p,16,16};
 }
 static void action(void *user,const RhServiceAction *a){(void)user;last=*a;actions++;}
+static void publish_revision(RhRuntime *r,const char *fixture,int rev,uint32_t now){
+    char path[4096];int len=snprintf(path,sizeof path,"%s.rev%d",fixture,rev);
+    assert(len>0&&(size_t)len<sizeof path);
+    FILE *f=fopen(path,"rb");assert(f&&!fseek(f,0,SEEK_END));
+    long n=ftell(f);assert(n>0&&n<RH_WIRE_MAX);rewind(f);
+    unsigned char *p=malloc((size_t)n);assert(p&&fread(p,1,(size_t)n,f)==(size_t)n);fclose(f);
+    assert(rh_runtime_submit(r,p,(size_t)n));free(p);
+    RhRuntimeFrame frame;
+    assert(rh_runtime_frame(r,320,180,now,.016f,&frame)&&frame.epoch==7&&frame.revision==(uint64_t)rev);
+}
 static EGLContext create_context(EGLDisplay d,EGLConfig c,EGLSurface s){
     EGLint ca[]={EGL_CONTEXT_CLIENT_VERSION,2,EGL_NONE};
     EGLContext ctx=eglCreateContext(d,c,EGL_NO_CONTEXT,ca);
@@ -98,8 +108,15 @@ int main(int argc,char **argv){
     assert(rh_runtime_activate(r,1)&&last.kind==RH_ACTION_TITLE_REFRESH&&last.row==-1);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_LIBRARY&&last.row==-1);
+    /* Dialog focus loss cancels inputs, not the menu. Pending publication
+     * must retain its focus and suppress duplicate updates. */
+    rh_runtime_cancel_input(r);
+    publish_revision(r,argv[1],2,18000);
+    before=actions;assert(!rh_runtime_activate(r,0)&&actions==before);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
-    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_WATCHED&&last.row==-1);
+    before=actions;assert(!rh_runtime_activate(r,0)&&actions==before);
+    publish_revision(r,argv[1],3,18016);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_WATCHED&&last.row==-1&&last.revision==3);
     assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_CONTINUE);
@@ -149,7 +166,24 @@ int main(int argc,char **argv){
     unsigned char pixel[4]={255,0,0,255};glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,pixel);
     rh_runtime_detach(r,0);assert(glIsTexture(sentinel));glDeleteTextures(1,&sentinel);
     assert(rh_runtime_attach(r,fonts,8*1024*1024,8*1024*1024));
-    assert(rh_runtime_frame(r,320,180,20016,.016f,&frame)&&frame.draws>0);
+    assert(rh_runtime_frame(r,320,180,24016,.016f,&frame)&&frame.draws>0);
+    /* Catalog posters: the selected title moves one column during a library
+     * refresh. The menu must bind the same identity, not the old index. */
+    rh_runtime_top(r);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,1)&&last.kind==RH_ACTION_TITLE_REFRESH&&last.row==1&&last.col==0);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_LIBRARY&&last.row==1&&last.col==0);
+    rh_runtime_cancel_input(r);
+    publish_revision(r,argv[1],4,25000);
+    before=actions;assert(!rh_runtime_activate(r,0)&&actions==before);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    before=actions;assert(!rh_runtime_activate(r,0)&&actions==before);
+    publish_revision(r,argv[1],5,25016);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_WATCHED&&last.row==1&&last.col==1&&last.revision==5);
+    assert(rh_runtime_key(r,RH_NAV_UP,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_LIBRARY&&last.col==1);
+    assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_begin(r,8)&&!rh_runtime_activate(r,0)&&!rh_runtime_submit(r,wire,(size_t)n));
     assert(rh_runtime_frame(r,320,180,20032,.016f,&frame)&&frame.draws==0);
     rh_runtime_destroy(r,1);free(wire);SDL_Quit();

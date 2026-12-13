@@ -42,5 +42,18 @@ fun main(args: Array<String>) {
     check(owner.artwork(epoch,1,token)==null)
     check(NativeStyle.decode(NativeStyle(19,List(20){1000+it}).encode()).size==1019)
     File(args[0]).writeBytes(wire)
+    // Real host publications: pending then confirmed title changes, followed
+    // by a catalog reorder while the same poster's menu is still active.
+    fun revision(rev:Long,flags:Int,reorder:Boolean) {
+        val updated=a.copy(titleFlags=flags)
+        val cards=(if(reorder) listOf(b,a,a,b,a) else row.cards).map { if(it.id==a.id) updated else it }
+        val next=NativeSnapshot(epoch,rev,listOf(cw,row.copy(cards=cards),loading,folder),listOf(updated),art,
+            streaming=snapshot.streaming,guideState=snapshot.guideState,guide=snapshot.guide,stats=snapshot.stats,resumeRow=0,resumeCol=0)
+        File(args[0]+".rev"+rev).writeBytes(next.encode())
+    }
+    revision(2,3 or 16 or 32,false)
+    revision(3,7,false)
+    revision(4,3 or 16 or 32,true)
+    revision(5,7,true)
     println("PASS Kotlin wire, target resolution, artwork and profile isolation")
 }

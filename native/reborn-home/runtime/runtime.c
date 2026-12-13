@@ -1728,7 +1728,7 @@ int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFra
         if(cut>0)rh_gl_push_clip(&r->gl,0,cut,g->width,fmaxf(0,g->height-cut));
         rh_render_frame(&r->session,now,fminf(.05f,fmaxf(0,dt)),&sink,r);
         if(cut>0)rh_gl_pop_clip(&r->gl);
-        context_tick(r,now);menu_draw(r);context_draw(r);clock_draw(r);send_focus(r);
+        context_tick(r,now);menu_draw(r);clock_draw(r);context_draw(r);send_focus(r);
     }
     out->draws=r->gl.draws;return glGetError()==GL_NO_ERROR;
 }
