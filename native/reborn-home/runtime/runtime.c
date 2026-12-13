@@ -39,7 +39,7 @@ struct RhRuntime {
     unsigned control_order;
     uint32_t clock_notice_since;
     char clock_notice[96];
-    int menu_open,menu_index,menu_mask; float menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_focus[RH_TV_COUNT];
+    int menu_open,menu_index,menu_mask; float menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_panel_h,menu_focus[RH_TV_COUNT];
     int aux_mode,aux_focus,aux_first;
     char profile_name[160],profile_avatar[65]; unsigned profile_color,accent_color;
     int host_hold;uint32_t host_hold_since,hold_fade_since;float hold_fade;
@@ -128,7 +128,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     identity(r,epoch,0);r->clock_ctx=0;memset(r->cw_progress,0,sizeof r->cw_progress);r->hero=0;r->hero_logo_scale=r->hero_logo_from=1;r->hero_visual_focus=0;r->hero_focus_since=0;r->hero_since=0;r->hero_pending=r->hero_previous=-1;r->hero_slide_dir=0;r->hero_dots=-1;r->hit_count=0;
     rh_runtime_cancel_input(r);
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
-    r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=0;
+    r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=r->menu_panel_h=0;
     memset(r->menu_focus,0,sizeof r->menu_focus);r->host_hold=0;r->hold_fade=0;
     r->clock_w=r->clock_h=r->clock_vw=r->clock_vh=r->clock_alpha=r->control_alpha=r->clock_modal_alpha=0;
     r->control_open=r->control_focus=r->control_edit=r->clock_state=0;r->clock_notice[0]=0;
@@ -807,7 +807,7 @@ static void menu_draw(RhRuntime *r){
     r->menu_alpha=reduced?pill_target:anim_mola(r->menu_alpha,pill_target,dt,RH_TV_MOLA_PILULA);
     float target=r->menu_open?1:0;
     r->menu_t=anim_mola2_reduzida(&r->menu_v,r->menu_t,target,dt,r->menu_open?RH_TV_MOLA_ABRE:RH_TV_MOLA_FECHA,reduced);
-    if(!r->menu_open&&r->menu_t<.002f)r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=0;
+    if(!r->menu_open&&r->menu_t<.002f)r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=r->menu_panel_h=0;
     float v=anim_clamp(r->menu_t,0,1),pa=r->menu_alpha;
     if(v<=.001f&&pa<=.01f)return;
     for(int i=0;i<RH_TV_COUNT;i++){
@@ -827,7 +827,8 @@ static void menu_draw(RhRuntime *r){
     RhTextLine home=rh_text_line(r->text,TXT_BODY,"Home",scale,0xf5f5f8);
     RhCardRect P={66*scale,44*scale,91*scale+home.w,60*scale};
     RhCardRect Q={RH_TV_PAINEL_X*scale,RH_TV_PAINEL_Y*scale,RH_TV_PAINEL_W*scale,vis*scale};
-    RhCardRect R={anim_mistura(P.x,Q.x,v),anim_mistura(P.y,Q.y,v),anim_mistura(P.w,Q.w,v),anim_mistura(P.h,Q.h,v)};
+    if(reduced||r->menu_panel_h<=0)r->menu_panel_h=Q.h;else r->menu_panel_h=Q.h+(r->menu_panel_h-Q.h)*expf(-14.f*dt);
+    RhCardRect R={anim_mistura(P.x,Q.x,v),anim_mistura(P.y,Q.y,v),anim_mistura(P.w,Q.w,v),anim_mistura(P.h,r->menu_panel_h,v)};
     float radius=anim_mistura(P.h*.5f,RH_TV_RAIO*scale,v);
     float alpha=pa+(1-pa)*fminf(1,v*3);
     if(v>.01f){
