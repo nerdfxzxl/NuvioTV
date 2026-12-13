@@ -1263,7 +1263,9 @@ static void context_draw(RhRuntime *r){
         if(*rating){RhTextLine mark=rh_text_line(r->text,TXT_CW_BADGE,"IMDb",1,0x101010),val=rh_text_line(r->text,TXT_ILHA_META,rating,1,0xf3f2ef);
             RhGlDraw d=draw((RhCardRect){art.x+12,y,mark.w+12,25},GFX_COR,a,4);d.color[0]=.96f;d.color[1]=.77f;d.color[2]=.13f;(void)rh_gl_draw(&r->gl,&d);
             if(mark.tex)(void)rh_text_draw(r->text,mark,art.x+18,y+(25-mark.h)*.5f,a);
-            if(val.tex)(void)rh_text_draw(r->text,val,art.x+34+mark.w,y+(25-val.h)*.5f,a);y+=34;}
+            if(val.tex){(void)rh_text_draw(r->text,val,art.x+34+mark.w,y+(25-val.h)*.5f,a);}
+            y+=34;
+        }
         if(c->synopsis&&*c->synopsis)bounded_synopsis(r,c->synopsis,TXT_ILHA_TEXTO,art.x+12,y,iw-24,fmaxf(0,info.y+info.h-pad-y),3,.66f*a);
     }
     context_glass(r,q,RH_CTX_RADIUS,a);context_hit(r,q,-2);
