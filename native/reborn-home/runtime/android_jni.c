@@ -158,11 +158,11 @@ JNIEXPORT void JNICALL JNI_FN(nativeTop)(JNIEnv *e,jobject obj,jlong handle){
 
 JNIEXPORT void JNICALL JNI_FN(nativeMenuMask)(JNIEnv *e,jobject obj,jlong handle,jint mask){(void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_menu_mask(h->runtime,mask);}
 
-JNIEXPORT void JNICALL JNI_FN(nativeProfile)(JNIEnv *e,jobject obj,jlong handle,jstring name,jstring avatar,jint color){
+JNIEXPORT void JNICALL JNI_FN(nativeProfile)(JNIEnv *e,jobject obj,jlong handle,jstring name,jstring avatar,jint color,jint accent){
     (void)obj;Host *h=host(handle);if(!h)return;
     const char *n=name?(*e)->GetStringUTFChars(e,name,NULL):NULL;
     const char *a=avatar?(*e)->GetStringUTFChars(e,avatar,NULL):NULL;
-    if(!(*e)->ExceptionCheck(e))rh_runtime_profile(h->runtime,n,a,(unsigned)color);
+    if(!(*e)->ExceptionCheck(e)){rh_runtime_profile(h->runtime,n,a,(unsigned)color);rh_runtime_accent(h->runtime,(unsigned)accent);}
     if(n)(*e)->ReleaseStringUTFChars(e,name,n);
     if(a)(*e)->ReleaseStringUTFChars(e,avatar,a);
 }

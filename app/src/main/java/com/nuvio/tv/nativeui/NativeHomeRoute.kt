@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.nuvio.tv.ui.theme.NuvioTheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -66,6 +68,7 @@ internal fun NativeHomeRoute(
         val nativeNavigate=LocalNativeHomeNavigate.current
         val menuMask=LocalNativeHomeMenuMask.current
         val profileInfo=LocalNativeHomeProfile.current
+        val accentColor=NuvioTheme.colors.Secondary.toArgb()
         val contentFocus=LocalContentFocusRequester.current
         val scope=rememberCoroutineScope()
         val service=remember(viewModel,profile){NativeHomeService(viewModel)}
@@ -228,7 +231,7 @@ internal fun NativeHomeRoute(
         val clockFlags=(if(playerSettings.streamAutoPlayMode==StreamAutoPlayMode.MANUAL)1 else 0) or
             (if(uiState.focusedPosterBackdropTrailerEnabled)2 else 0) or (if(instantFocus)4 else 0) or
             (if(uiState.heroSectionEnabled)8 else 0) or (if(uiState.posterLabelsEnabled)16 else 0)
-        SideEffect { surface.configure(configuration);surface.menuMask(menuMask or 768 or (if(showContinueWatchingManualPlayOption)128 else 0));surface.profile(profileInfo)
+        SideEffect { surface.configure(configuration);surface.menuMask(menuMask or 768 or (if(showContinueWatchingManualPlayOption)128 else 0));surface.profile(profileInfo,accentColor)
             surface.clockState(clockFlags or ((controlOrder and 0x3ffff) shl 5) or (1 shl 30),if(uiState.isLoading)1 else if(uiState.error!=null)2 else 0) }
         DisposableEffect(owner,surface){
             fun sync(){resumed=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED);surface.setForeground(resumed)}

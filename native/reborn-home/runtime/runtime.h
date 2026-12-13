@@ -25,6 +25,7 @@ void rh_runtime_cancel_input(RhRuntime *r);
 void rh_runtime_touch(RhRuntime *r,int mode,int event,int64_t finger,float x,float y,uint32_t now);
 void rh_runtime_top(RhRuntime *r);
 void rh_runtime_menu_mask(RhRuntime *r,int mask);
+void rh_runtime_accent(RhRuntime *r,unsigned color);
 void rh_runtime_profile(RhRuntime *r,const char *name,const char *avatar,unsigned color);
 void rh_runtime_host_hold(RhRuntime *r,int down,uint32_t now);
 void rh_runtime_clock_state(RhRuntime *r,int flags,int state);

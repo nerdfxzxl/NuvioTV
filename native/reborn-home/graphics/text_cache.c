@@ -11,7 +11,9 @@
 #define FRAME_MS 24.0
 typedef struct {char *s;unsigned hash,rgb;int style,px,scale_q,wrap_px;uint64_t used,frame;RhTextLine line;size_t bytes;} Entry;
 typedef struct {TTF_Font *font;int size,weight;uint64_t used;} Face;
+typedef struct {char *source,*fitted;int style,width,lines;uint64_t used;} FitEntry;
 struct RhTextCache {
+    FitEntry fits[16];
     RhGles *gl;char *paths[6];size_t budget,bytes;uint64_t frame,serial;
     unsigned rasterized,frame_count;double frame_ms;Entry lines[LINES];Face faces[FACES];
 };
@@ -52,6 +54,7 @@ void rh_text_destroy_context(RhTextCache *c,int valid){
         if(!valid)c->lines[i].line.tex=0;
         drop(c,&c->lines[i]);
     }
+    for(int i=0;i<16;i++){free(c->fits[i].source);free(c->fits[i].fitted);}
     for(int i=0;i<FACES;i++)if(c->faces[i].font)TTF_CloseFont(c->faces[i].font);
     for(int i=0;i<6;i++)free(c->paths[i]);
     free(c);
@@ -112,6 +115,47 @@ RhTextLine rh_text_line(RhTextCache *c,TxtEstilo style,const char *s,float scale
 RhTextLine rh_text_block(RhTextCache *c,TxtEstilo style,const char *s,float scale,unsigned rgb,float width){
     if(!isfinite(width)||!isfinite(scale)||width<1||width*scale>4096)return (RhTextLine){0};
     return text_line(c,style,s,scale,rgb,(int)fmaxf(1,floorf(width*scale)));
+}
+RhTextLine rh_text_bounded(RhTextCache *c,TxtEstilo style,const char *s,float width,int lines,unsigned rgb){
+    RhTextLine empty={0};int px,weight;
+    if(!c||!s||!*s||strlen(s)>8192||!isfinite(width)||width<1||width>4096||lines<1||lines>8||!rh_text_style(style,&px,&weight))return empty;
+    int w=(int)floorf(width),slot=0;
+    for(int i=0;i<16;i++){
+        FitEntry *e=&c->fits[i];
+        if(e->source&&e->style==(int)style&&e->width==w&&e->lines==lines&&!strcmp(e->source,s)){
+            e->used=++c->serial;return rh_text_block(c,style,e->fitted,1,rgb,width);
+        }
+        if(!e->source||e->used<c->fits[slot].used)slot=i;
+    }
+    TTF_Font *font=face(c,px,weight);if(!font)return empty;
+    char result[8193],trial[8193];size_t used=0,start=0,len=strlen(s);int overflow=0;
+    for(int line=0;line<lines&&start<len;line++){
+        while(start<len&&(s[start]==' '||s[start]=='\n'||s[start]=='\r'))start++;
+        if(start==len)break;
+        size_t end=start,best=start,last_space=start;
+        int last=line==lines-1;
+        while(end<len&&s[end]!='\n'&&s[end]!='\r'){
+            size_t next=end+1;while(next<len&&((unsigned char)s[next]&0xc0)==0x80)next++;
+            size_t n=next-start;memcpy(trial,s+start,n);trial[n]=0;
+            if(last&&next<len)memcpy(trial+n,"\xe2\x80\xa6",4);
+            int tw=0;if(TTF_SizeUTF8(font,trial,&tw,NULL)!=0||tw>w)break;
+            best=next;if(s[end]==' ')last_space=end;end=next;
+        }
+        if(best==start){best=start+1;while(best<len&&((unsigned char)s[best]&0xc0)==0x80)best++;}
+        if(best<len&&s[best]!=' '&&s[best]!='\n'&&s[best]!='\r'&&last_space>start)best=last_space;
+        if(last&&best<len)overflow=1;
+        size_t n=best-start;while(n&&s[start+n-1]==' ')n--;
+        if(used+n+5>=sizeof result)break;
+        if(used)result[used++]='\n';
+        memcpy(result+used,s+start,n);used+=n;
+        if(overflow){memcpy(result+used,"\xe2\x80\xa6",3);used+=3;break;}
+        start=best;
+    }
+    result[used]=0;
+    FitEntry *e=&c->fits[slot];free(e->source);free(e->fitted);
+    *e=(FitEntry){copy(s),copy(result),style,w,lines,++c->serial};
+    if(!e->source||!e->fitted){free(e->source);free(e->fitted);memset(e,0,sizeof *e);}
+    return rh_text_block(c,style,result,1,rgb,width);
 }
 int rh_text_draw(RhTextCache *c,RhTextLine l,float x,float y,float alpha){
     if(!c||!l.tex)return 0;

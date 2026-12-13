@@ -108,12 +108,12 @@ internal class NativeHomeSurface(
         val v=flags to state;if(lastClockState==v)return;lastClockState=v
         post { it.clockFlags=flags;it.clockState=state;it.engine?.clockState(flags,state) }
     }
-    private var lastProfile:NativeHomeProfile?=null
-    fun profile(info:NativeHomeProfile){
-        if(lastProfile==info)return
-        lastProfile=info;val token=art.setProfile(info.avatarUrl)
+    private var lastProfile:Pair<NativeHomeProfile,Int>?=null
+    fun profile(info:NativeHomeProfile,accent:Int=0xffffff){
+        if(lastProfile==(info to accent))return
+        lastProfile=info to accent;val token=art.setProfile(info.avatarUrl)
         val color=runCatching { android.graphics.Color.parseColor(info.color) }.getOrDefault(0x1e88e5)
-        post { it.profileName=info.name;it.profileAvatar=token;it.profileColor=color;it.engine?.profile(info.name,token,color) }
+        post { it.profileName=info.name;it.profileAvatar=token;it.profileColor=color;it.accentColor=accent;it.engine?.profile(info.name,token,color,accent) }
     }
     override fun surfaceCreated(holder:SurfaceHolder) {
         val s=holder.surface
@@ -229,7 +229,7 @@ internal class NativeHomeSurface(
         var engine:NativeHomeEngine?=null
         var config=NativeEngineConfig()
         var menuMask=63
-        var profileName="";var profileAvatar="";var profileColor=0x1e88e5
+        var profileName="";var profileAvatar="";var profileColor=0x1e88e5;var accentColor=0xffffff
         var clockFlags=0;var clockState=0
         var epoch=0L
         var pending:ByteArray?=null
@@ -337,7 +337,7 @@ internal class NativeHomeSurface(
             check(buffer!=EGL14.EGL_NO_SURFACE&&EGL14.eglMakeCurrent(display,buffer,buffer,context))
             if(engine==null){
                 engine=NativeHomeEngine(config,artwork){a->if(actions.size<128)actions.add(a)}
-                applyConfig();engine!!.menuMask(menuMask);engine!!.profile(profileName,profileAvatar,profileColor)
+                applyConfig();engine!!.menuMask(menuMask);engine!!.profile(profileName,profileAvatar,profileColor,accentColor)
                 if(epoch>0)check(engine!!.begin(epoch))
                 engine!!.clockState(clockFlags,clockState)
                 pending?.let { check(engine!!.submit(it));pending=null }

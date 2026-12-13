@@ -41,7 +41,7 @@ struct RhRuntime {
     char clock_notice[96];
     int menu_open,menu_index,menu_mask; float menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_focus[RH_TV_COUNT];
     int aux_mode,aux_focus,aux_first;
-    char profile_name[160],profile_avatar[65]; unsigned profile_color;
+    char profile_name[160],profile_avatar[65]; unsigned profile_color,accent_color;
     int host_hold;uint32_t host_hold_since,hold_fade_since;float hold_fade;
     int ctx_open,ctx_row,ctx_col,ctx_focus,cw_manual,clock_ctx;
     struct {char id[65];float shown;uint32_t seen;} cw_progress[64];
@@ -95,7 +95,7 @@ static RhPixels decode(void *user,const char *key,int limit){
 RhRuntime *rh_runtime_create(const RhRenderConfig *cfg,RhRuntimeCallbacks cb){
     if(!cfg)return NULL;
     RhRuntime *r=calloc(1,sizeof *r);if(!r)return NULL;
-    r->cb=cb;r->radius=12;r->menu_mask=63;r->profile_color=0x1e88e5;r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->hero_pending=r->hero_previous=-1;r->hero_dots=-1;
+    r->cb=cb;r->radius=12;r->menu_mask=63;r->profile_color=0x1e88e5;r->accent_color=0xffffff;r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->hero_pending=r->hero_previous=-1;r->hero_dots=-1;
     if(!rh_mailbox_init(&r->mailbox)){free(r);return NULL;}
     if(pthread_mutex_init(&r->identity_lock,NULL)){rh_mailbox_destroy(&r->mailbox);free(r);return NULL;}
     rh_render_reset(&r->session,cfg);return r;
@@ -130,7 +130,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
     r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=0;
     memset(r->menu_focus,0,sizeof r->menu_focus);r->host_hold=0;r->hold_fade=0;
-    r->clock_w=r->clock_h=r->clock_vw=r->clock_vh=r->clock_alpha=r->control_alpha=0;
+    r->clock_w=r->clock_h=r->clock_vw=r->clock_vh=r->clock_alpha=r->control_alpha=r->clock_modal_alpha=0;
     r->control_open=r->control_focus=r->control_edit=r->clock_state=0;r->clock_notice[0]=0;
     r->aux_mode=r->aux_focus=r->aux_first=0;
     r->ctx_open=0;r->ctx_alpha=0;r->ctx_dir=0;
@@ -194,26 +194,8 @@ static void block(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,flo
 /* Legacy text is measured per complete line. Never clip half a glyph row. */
 static void bounded_synopsis(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,float w,float h,int maxlines,float a){
     if(!s||!*s||w<=0||h<=0)return;
-    RhTextLine full=rh_text_block(r->text,style,s,1,0xffffff,w);
-    RhTextLine one=rh_text_line(r->text,style,"Ag",1,0xffffff);
-    if(!full.tex||!one.tex||one.h<=0)return;
-    int n=(int)fminf(maxlines,floorf(h/one.h));if(n<1)n=1;
-    if(full.h<=n*one.h+1){(void)rh_text_draw(r->text,full,x,y,a);return;}
-    char buf[4096];size_t lo=0,hi=strlen(s);
-    if(hi>sizeof(buf)-5)hi=sizeof(buf)-5;
-    for(int k=0;k<13&&lo<hi;k++){
-        size_t mid=(lo+hi+1)/2,len=mid;while(len&&((unsigned char)s[len]&0xc0)==0x80)len--;
-        memcpy(buf,s,len);memcpy(buf+len,"\xe2\x80\xa6",4);
-        RhTextLine t=rh_text_block(r->text,style,buf,1,0xffffff,w);
-        if(t.tex&&t.h<=n*one.h+1)lo=mid;else hi=mid-1;
-    }
-    while(lo&&((unsigned char)s[lo]&0xc0)==0x80)lo--;
-    size_t end=lo;while(end&&s[end-1]!=' '&&s[end-1]!='\n')end--;
-    if(end>lo/2)lo=end;
-    while(lo&&(s[lo-1]==' '||s[lo-1]=='\n'))lo--;
-    memcpy(buf,s,lo);memcpy(buf+lo,"\xe2\x80\xa6",4);
-    RhTextLine t=rh_text_block(r->text,style,buf,1,0xffffff,w);
-    if(t.tex){rh_gl_push_clip(&r->gl,x,y,w,fminf(h,n*one.h));(void)rh_text_draw(r->text,t,x,y,a);rh_gl_pop_clip(&r->gl);}
+    RhTextLine t=rh_text_bounded(r->text,style,s,w,maxlines,0xffffff);
+    if(t.tex&&t.h<=h+2)(void)rh_text_draw(r->text,t,x,y,a);
 }
 static void centered(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,float w,float alpha){
     RhTextLine l=rh_text_line(r->text,style,s,1,0xffffff);
@@ -577,8 +559,7 @@ static void card_sink(void *user,const RhRenderCard *card){
             /* Collection artwork often already contains its title. No duplicate label. */
             if(!ready.tex)card_title_logo(r,s,q,alpha,priority,1);
         }else if(art_wide||wide){
-            if(s->logo&&*s->logo)card_title_logo(r,s,q,alpha,priority,wide);
-            else if(!ready.tex)card_title_logo(r,s,q,alpha,priority,wide);
+            if((s->logo&&*s->logo)||!ready.tex|| (art_wide&&s->backdrop&&*s->backdrop&&strcmp(s->backdrop,s->poster)))card_title_logo(r,s,q,alpha,priority,wide);
         }else if(r->session.config.geometry.poster_labels&&(!ready.tex||!s->poster||!*s->poster))
             label(r,s->title,TXT_CAPTION,q.x,q.y+q.h+8,q.w,alpha);
         if(s->progress>0&&row->kind!=RH_ROW_CONTINUE&&row->kind!=RH_ROW_UPCOMING){
@@ -636,9 +617,9 @@ static RhHeroCopy hero_copy_draw(RhRuntime *r,const RhServiceCard *c,float x,flo
     float width=fminf(760,g->content_right-g->content_x),logoW=fminf(g->width*.22f*r->hero_logo_scale,width);
     float logoH=NV_DIN_LOGO_H*(compact?.75f:1.f)*r->hero_logo_scale;
     char meta[512],rating[16];hero_meta(c->meta,meta,sizeof meta,rating);
-    RhTextLine syn=rh_text_block(r->text,TXT_HERO_SIN,c->synopsis,1,0xffffff,width);
     int lines=compact?3:4;
-    float hSin=syn.tex?fminf(syn.h,lines*NV_LD_HERO_SIN):0;
+    RhTextLine syn=rh_text_bounded(r->text,TXT_HERO_SIN,c->synopsis,width,lines,0xffffff);
+    float hSin=syn.tex?syn.h:0;
     float base=y+text_h-NV_DIN_TEXTO_BASE+70;
     float gap=22,minTop=y+(compact?132:54);
     RhHeroCopy p=rh_hero_copy(base,hSin,*meta!=0,*rating!=0,0,logoH,0,gap,minTop,0,0);
@@ -660,7 +641,7 @@ static RhHeroCopy hero_copy_draw(RhRuntime *r,const RhServiceCard *c,float x,flo
             if(val.tex)(void)rh_text_draw(r->text,val,q.x+q.w+12,q.y+(q.h-val.h)*.5f,a);
         }
     }
-    if(hSin>0)bounded_synopsis(r,c->synopsis,TXT_HERO_SIN,x,p.synopsis,width,hSin,lines,a);
+    if(hSin>0&&syn.tex&&syn.h<=hSin+2)(void)rh_text_draw(r->text,syn,x,p.synopsis,a);
     return p;
 }
 static void hero_points(RhRuntime *r,float right,float cy,int n,int selected,float alpha){
@@ -693,7 +674,7 @@ static void hero(RhRuntime *r,uint32_t now){
         RhArtTexture t=rh_art_request(r->art,key,1,4);
         if(t.tex||!key||!*key||now-r->hero_request_since>=1500u){
             r->hero_previous=r->hero;r->hero=r->hero_pending;r->hero_pending=-1;
-            r->hero_fade_since=now;r->hero_since=now;r->hero_slide_dir=0;r->hero_slide_from=0;
+            r->hero_fade_since=now;r->hero_since=now;r->hero_slide_dir=1;r->hero_slide_from=0;
         }
     }
     if(h->hero_focus&&r->active->hero_count>1){
@@ -774,6 +755,7 @@ static int menu_select(RhRuntime *r,int id){
 }
 /* Adapted from Legacy tvDesenhar/tvAtualizar. Draw coordinates below use
  * its menu layer scale (0.9 at the default interface scale). */
+void rh_runtime_accent(RhRuntime *r,unsigned color){if(r)r->accent_color=color&0xffffffu;}
 void rh_runtime_profile(RhRuntime *r,const char *name,const char *avatar,unsigned color){
     if(!r)return;
     snprintf(r->profile_name,sizeof r->profile_name,"%s",name?name:"");
@@ -1121,6 +1103,7 @@ static RhHomeAction context_key(RhRuntime *r,RhHomeKey key,int down,int repeat){
         return RH_HOME_NONE;
     }
     if(key==RH_NAV_BACK){context_back(r);return RH_HOME_MOVED;}
+    if(r->clock_ctx&&(key==RH_NAV_LEFT||key==RH_NAV_RIGHT)){int i=r->ctx_focus+(key==RH_NAV_LEFT?-1:1);if(i>=0&&i<3)r->ctx_focus=i;return RH_HOME_MOVED;}
     if(r->ctx_open==CTX_SIZE){
         if(key==RH_NAV_UP||key==RH_NAV_DOWN){if(!repeat){context_size_stop(r);r->ctx_reset=!r->ctx_reset;}}
         else if(key==RH_NAV_LEFT||key==RH_NAV_RIGHT){
@@ -1460,7 +1443,7 @@ static void clock_draw(RhRuntime *r){
     /* central_segurar_pintar: clip an accent-colored pill to its progress. */
     if(progress>.001f&&!panel&&!modal){
         rh_gl_push_clip(&r->gl,q.x,q.y,q.w*progress,q.h);
-        RhGlDraw fill=draw(q,GFX_COR,alpha*.85f,radius);fill.color[0]=fill.color[1]=fill.color[2]=.94f;
+        RhGlDraw fill=draw(q,GFX_COR,alpha*.85f,radius);fill.color[0]=((r->accent_color>>16)&255)/255.f;fill.color[1]=((r->accent_color>>8)&255)/255.f;fill.color[2]=(r->accent_color&255)/255.f;
         (void)rh_gl_draw(&r->gl,&fill);rh_gl_pop_clip(&r->gl);
     }
     float content=alpha*anim_clamp((w-line.w)/48,0,1);
@@ -1803,7 +1786,7 @@ void rh_runtime_cancel_input(RhRuntime *r){
 static void gesture_emit(void *user,RhKey key,int down,int repeat){
     RhRuntime *r=user;
     if(key==RH_OK){
-        if(down&&!r->ok_down){r->ok_down=1;r->ok_since=r->now;r->ok_long=0;r->hold_fade=0;}
+        if(down){if(!r->ok_down){r->ok_down=1;r->ok_since=r->now;r->ok_long=0;r->hold_fade=0;}}
         else if(r->ok_down){int long_press=r->ok_long;r->hold_fade=long_press?1:rh_runtime_hold_progress(r,r->now);r->hold_fade_since=r->now;r->ok_down=0;r->ok_long=0;if(!long_press)(void)rh_runtime_activate(r,0);}
         return;
     }

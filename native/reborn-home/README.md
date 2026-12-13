@@ -127,3 +127,6 @@ Approved immersive hero removes the action button, uses a viewport-relative 22% 
 
 ## #51 recovery: Dynamic Island
 Port measured idle/inline clock geometry from ilha.c (44px horizontal padding, 30x44 cover, 14px divider gaps), use bar chrome at rest, one 1120x414 modal with bounded screen placement and glass veil. Resume modal no longer draws a poster context menu or overlaps the clock. Restore Legacy hold timing. Native fallback uses neutral white accent until a dedicated app accent is wired.
+
+## #51 recovery final integration
+Native clock uses the configured Android accent, not avatar color. Repeated DOWN does not dispatch an unintended short OK. Automatic and manual hero transitions share the approved 520ms slide; bounded text uses cached UTF-8 measured lines and ellipsis without repeatedly rasterizing candidate strings. Other root routes use a persistent Compose navigation adapter of Legacy menu.c's scale, row order, chips, profile header, clock and focus capsule. Native Home still uses the original GLES material, while host Compose destinations use Haze; exact cross-screen rendering equivalence and all physical acceptance checks remain open until device testing. No player code changed. Single signed candidate workflow requested after staging.
