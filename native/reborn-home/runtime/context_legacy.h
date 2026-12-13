@@ -7,6 +7,7 @@
 #define RH_CTX_PAD 14.f
 #define RH_CTX_RADIUS 32.f
 #define RH_CTX_HEADER 75.f
+#define RH_CTX_HEADER_COMPACT 44.f
 #define RH_CTX_LINE 60.f
 #define RH_CTX_GAP 4.f
 #define RH_CTX_SIDE 30.f
@@ -35,7 +36,7 @@ static inline int rh_ctx_info_rect(RhCardRect anchor,float sw,float sh,RhCardRec
     }
     info->x=x;info->y=fmaxf(edge,fminf(sh-edge-h,anchor.y));info->w=w;info->h=h;
     menu->x=dir?x+w+gap:x-gap-menu->w;
-    menu->y=fmaxf(edge,fminf(sh-edge-menu->h,info->y+(h-menu->h)*.5f));
+    menu->y=fmaxf(edge,fminf(sh-edge-menu->h,info->y));
     return 1;
 }
 static const char *const rh_ctx_icons[10]={"d91648e473fde3e03ab89207d830adcf2daada47000000000000000000000000","4b9edf7df92529802392be48140baeff2742e910000000000000000000000000","5cb8354be8a31d5337badb6a694cccf7a7461ce0000000000000000000000000","d92df7f15abd4422b66856530b533b88e2bace9e000000000000000000000000","b7d6956b27001a240a39cd352059073f44327d78000000000000000000000000","64c83784a91abb4a4f1f721d37965a2467f78e54000000000000000000000000","a1849f849b5e7461b5656753cde43a5f08511799000000000000000000000000","2a94114a13959529abb19fd96350a5aa1f18a354000000000000000000000000","a99b2cbac6dc34ac724ef772407e68a5743e6e5d000000000000000000000000","3ad5817c3320e305ad2bf4cefca97e4552e34e95000000000000000000000000"};

@@ -72,8 +72,11 @@ int main(int argc,char **argv){
     }
     assert(green&&atomic_load(&decoded)>0&&frame.draws>0&&frame.revision==0);
     int before=actions;
-    rh_runtime_host_hold(r,1,1000);assert(fabsf(rh_runtime_hold_progress(r,1350)-.5f)<.01f);
-    rh_runtime_host_hold(r,0,1350);assert(rh_runtime_hold_progress(r,1530)==0);
+    rh_runtime_host_hold(r,1,1000);assert(rh_runtime_hold_progress(r,1299)==0);assert(fabsf(rh_runtime_hold_progress(r,1450)-.5f)<.01f);
+    rh_runtime_host_hold(r,0,1450);assert(rh_runtime_hold_progress(r,1540)==0);
+    assert(fabsf(rh_hero_focus_scale(1,1,0,0)-1)<.001f);
+    assert(fabsf(rh_hero_focus_scale(1,1,400,0)-1.3f)<.001f);
+    assert(rh_hero_focus_scale(1.3f,0,400,0)==1.f);
     assert(rh_runtime_key(r,RH_NAV_UP,1,0,0)==RH_HOME_MOVED);
     rh_runtime_clock_state(r,31,1);rh_runtime_clock_state(r,31,0);
     assert(rh_runtime_activate(r,1));

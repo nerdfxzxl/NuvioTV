@@ -21,6 +21,12 @@ static inline RhHeroCopy rh_hero_copy(float base,float hSin,int hasMeta,int hasS
     p.logoHeight=fminf(logoH,fmaxf(48,bottomCheio-minTop));p.logo=bottom-p.logoHeight;
     return p;
 }
+/* Approved focus transition: 400ms soft overshoot, stable across title changes. */
+static inline float rh_hero_focus_scale(float from,int focus,float ms,int reduced){
+    float t=fmaxf(0,fminf(1,ms/400.f)),u=t-1;
+    float k=reduced?1:1+1.35f*u*u*u+.35f*u*u;
+    return from+((focus?1.30f:1.f)-from)*k;
+}
 #define RH_HERO_DESLIZA_MS 520.f
 static const char *const rh_hero_arrows[2]={"598fd4db21e021d3035cbe00484562896d9bea15000000000000000000000000","5b41353a795a966f8e5cbd42e5ba20b1b5fca967000000000000000000000000"};
 #endif
