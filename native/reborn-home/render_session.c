@@ -35,6 +35,8 @@ int rh_render_publish(RhRenderSession *s,const RhHomeSnapshot *p,const RhRowConf
     RhExpansion expansion=s->expansion;
     RhRenderRowState *keep=p->count?calloc((size_t)p->count,sizeof *keep):NULL;
     if(!rh_home_publish(&s->home,p)){s->style_preview_row=old_preview;free(keep);return 0;}
+    /* A hero can arrive after the first catalog publication. Preserve deliberate user focus. */
+    if(p->hero_available&&!previous.hero_available&&!s->user_interacted&&!s->restored)s->home.hero_focus=1;
     int exp_row=-1,exp_col=-1;
     unsigned char free_keep[RH_HOME_MAX_ROWS]={0},stack_keep[RH_HOME_MAX_ROWS]={0};
     /* Metadata and pagination publications must not collapse the focused
