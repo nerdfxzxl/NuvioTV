@@ -17,6 +17,7 @@ void rh_runtime_destroy(RhRuntime *r,int context_valid);
 int rh_runtime_begin(RhRuntime *r,uint64_t epoch);
 int rh_runtime_submit(RhRuntime *r,const void *wire,size_t len);
 int rh_runtime_configure(RhRuntime *r,const RhRenderConfig *cfg);
+void rh_runtime_presentation(RhRuntime *r,unsigned flags);
 int rh_runtime_frame(RhRuntime *r,int w,int h,uint32_t now,float dt,RhRuntimeFrame *out);
 RhHomeAction rh_runtime_key(RhRuntime *r,RhHomeKey key,int down,int repeat,int menu_top);
 int rh_runtime_activate(RhRuntime *r,int long_press);

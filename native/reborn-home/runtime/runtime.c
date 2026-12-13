@@ -43,7 +43,7 @@ struct RhRuntime {
     int aux_mode,aux_focus,aux_first;
     char profile_name[160],profile_avatar[65]; unsigned profile_color,accent_color;
     int host_hold;uint32_t host_hold_since,hold_fade_since;float hold_fade;
-    int ctx_open,ctx_row,ctx_col,ctx_focus,cw_manual,clock_ctx;
+    int ctx_open,ctx_row,ctx_col,ctx_focus,cw_manual,clock_ctx;unsigned presentation;
     struct {char id[65];float shown;uint32_t seen;} cw_progress[64];
     float ctx_alpha,ctx_focus_a[FIL_TIPO_N];
     int ctx_style,ctx_base_style,ctx_sizes[FIL_TIPO_N],ctx_size_before,ctx_dp,ctx_reset,ctx_dir;
@@ -147,6 +147,7 @@ int rh_runtime_submit(RhRuntime *r,const void *wire,size_t len){
     return r&&rh_catalog_decode(wire,len,&c)&&rh_mailbox_offer(&r->mailbox,c);
 }
 int rh_runtime_configure(RhRuntime *r,const RhRenderConfig *cfg){return r&&rh_render_configure(&r->session,cfg);}
+void rh_runtime_presentation(RhRuntime *r,unsigned flags){if(r)r->presentation=flags&31u;}
 static RhGlDraw draw(RhCardRect q,GfxModo mode,float alpha,float radius){
     RhGlDraw d={0};d.mode=mode;d.x=q.x;d.y=q.y;d.w=q.w;d.h=q.h;d.radius=radius;
     d.color[0]=d.color[1]=d.color[2]=1;d.color[3]=alpha;
@@ -448,20 +449,23 @@ static void cw_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float radiu
             (void)rh_text_draw(r->text,l,b.x+(bw-l.w)*.5f,b.y+(bh-l.h)*.5f,a);
         }
     }
-    int series=!strcmp(s->type,"series")&&s->episode>0;
+    int series=!strcmp(s->type,"series"),has_ep=series&&s->episode>0;
     float base=q.y+q.h-30*scale;
-    RhTextLine title=rh_text_line(r->text,TXT_CW_TITULO,s->title,1,0xf7f8fa);
-    RhTextLine episode=rh_text_line(r->text,TXT_CW_META,series?s->meta:"",1,0xe6e8ee);
-    float freew=width;
-    if(series&&s->meta&&*s->meta){
-        base-=episode.h;cw_line(r,s->meta,TXT_CW_META,q.x+pad,base,freew,0xe6e8ee,a);base-=4*scale;
+    char ep[512]={0};
+    if(has_ep)snprintf(ep,sizeof ep,"S%dE%d%s%s",s->season,s->episode,s->meta&&*s->meta?" · ":"",s->meta?s->meta:"");
+    RhTextLine episode=rh_text_line(r->text,TXT_CW_META,ep,1,0xe6e8ee);
+    int above=(r->presentation&16u)!=0;
+    if(has_ep&&!above){base-=episode.h;cw_line(r,ep,TXT_CW_META,q.x+pad,base,width,0xe6e8ee,a);base-=6*scale;}
+    RhArtTexture logo={0};
+    if(r->presentation&(series?8u:4u))logo=rh_art_request(r->art,s->logo,0,3);
+    if(logo.tex&&logo.w>0&&logo.h>0){
+        float aspect=logo.w/(float)logo.h,ww=fminf(width*.78f,q.h*.29f*aspect),hh=ww/aspect;
+        base-=hh;RhGlDraw d=draw((RhCardRect){q.x+pad,base,ww,hh},GFX_ARTE,a,0);d.texture=logo.tex;d.texture_aspect=aspect;(void)rh_gl_draw(&r->gl,&d);
+    }else{
+        RhTextLine title=rh_text_line(r->text,TXT_CW_TITULO,s->title,1,0xf7f8fa);
+        base-=title.h;cw_line(r,s->title,TXT_CW_TITULO,q.x+pad,base,width,0xf7f8fa,a);
     }
-    base-=title.h;cw_line(r,s->title,TXT_CW_TITULO,q.x+pad,base,freew,0xf7f8fa,a);
-    if(series){
-        char ep[80];snprintf(ep,sizeof ep,"S%d E%d",s->season,s->episode);
-        RhTextLine l=rh_text_line(r->text,TXT_CW_META,ep,1,0xe6e8ee);
-        cw_line(r,ep,TXT_CW_META,q.x+pad,base-l.h-4*scale,freew,0xe6e8ee,a);
-    }
+    if(has_ep&&above)cw_line(r,ep,TXT_CW_META,q.x+pad,base-episode.h-6*scale,width,0xe6e8ee,a);
     float shown=cw_shown(r,s);
     if(shown>.01f){
         float bh=NV_CW_BAR_H*scale,bw2=fminf(width,fmaxf(bh,width*shown/100.f));
@@ -560,6 +564,11 @@ static void card_sink(void *user,const RhRenderCard *card){
             if((s->logo&&*s->logo)||!ready.tex|| (art_wide&&s->backdrop&&*s->backdrop&&strcmp(s->backdrop,s->poster)))card_title_logo(r,s,q,alpha,priority,expandable?card->open:(q.w>q.h?1.f:0.f));
         }else if(r->session.config.geometry.poster_labels&&(!ready.tex||!s->poster||!*s->poster))
             label(r,s->title,TXT_CAPTION,q.x,q.y+q.h+8,q.w,alpha);
+        if(row->kind==RH_ROW_CATALOG&&s->rating_tenths>0&&((r->presentation&2u)||((r->presentation&1u)&&card->focused&&m->width<m->height))){
+            char score[16];snprintf(score,sizeof score,"%d.%d",s->rating_tenths/10,s->rating_tenths%10);
+            float h=fminf(23,q.h*.11f),w=h*190.f/96.f+54;
+            if(q.w>w+16){RhCardRect b={q.x+q.w-w-10,q.y+10,w,h+12};solid(r,b,7,.03f,.82f*alpha);imdb_badge(r,b.x+6,b.y+6,h,score,TXT_MINI,alpha);}
+        }
         if(s->progress>0&&row->kind!=RH_ROW_CONTINUE&&row->kind!=RH_ROW_UPCOMING){
             solid(r,(RhCardRect){q.x+8,q.y+q.h-12,q.w-16,4},2,.35f,alpha);
             solid(r,(RhCardRect){q.x+8,q.y+q.h-12,(q.w-16)*s->progress/100.f,4},2,1,alpha);

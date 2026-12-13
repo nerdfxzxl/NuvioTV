@@ -76,11 +76,13 @@ JNIEXPORT jlong JNICALL JNI_FN(nativeCreate)(JNIEnv *e,jobject obj,jfloatArray v
     h->owner=(*e)->NewGlobalRef(e,obj);if(!h->owner){free(h);return 0;}
     h->runtime=rh_runtime_create(&cfg,(RhRuntimeCallbacks){decode,action,h});
     if(!h->runtime){(*e)->DeleteGlobalRef(e,h->owner);free(h);return 0;}
+    rh_runtime_presentation(h->runtime,(unsigned)flags>>8);
     return (jlong)(uintptr_t)h;
 }
 JNIEXPORT jboolean JNICALL JNI_FN(nativeConfigure)(JNIEnv *e,jobject obj,jlong handle,jfloatArray values,jint flags){
     (void)obj;Host *h=host(handle);RhRenderConfig cfg;
-    return h&&config(e,values,flags,&cfg)&&rh_runtime_configure(h->runtime,&cfg);
+    if(!h||!config(e,values,flags,&cfg)||!rh_runtime_configure(h->runtime,&cfg))return JNI_FALSE;
+    rh_runtime_presentation(h->runtime,(unsigned)flags>>8);return JNI_TRUE;
 }
 JNIEXPORT jboolean JNICALL JNI_FN(nativeAttach)(JNIEnv *e,jobject obj,jlong handle,jobjectArray fonts,jlong gpu,jlong cpu){
     (void)obj;Host *h=host(handle);

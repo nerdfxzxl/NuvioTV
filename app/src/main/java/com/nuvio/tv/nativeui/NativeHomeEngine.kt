@@ -94,9 +94,9 @@ internal data class NativeEngineConfig(
     val landscape: Boolean = false, val labels: Boolean = true,
     val focusBorder: Boolean = false, val hero: Boolean = true,
     val mobile: Boolean = false, val expand: Boolean = false,
-    val instant: Boolean = false, val reduced: Boolean = false
+    val instant: Boolean = false, val reduced: Boolean = false, val presentation:Int=13
 ) {
     fun values() = floatArrayOf(width,height,left,right,posterScale,titleGap,rowGap,anchor)
     val flags: Int get() = listOf(landscape,labels,focusBorder,hero,mobile,expand,instant,reduced)
-        .foldIndexed(0) { index, mask, enabled -> if (enabled) mask or (1 shl index) else mask }
+         .foldIndexed(0) { index, mask, enabled -> if (enabled) mask or (1 shl index) else mask } or ((presentation and 31) shl 8)
 }

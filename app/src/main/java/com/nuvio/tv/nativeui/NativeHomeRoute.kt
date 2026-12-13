@@ -89,6 +89,7 @@ internal fun NativeHomeRoute(
         val instantFocus by produceState(false,profile) {
             viewModel.layoutPreferenceDataStore.nativeInstantFocus(profile).collect { value=it }
         }
+        val presentation by viewModel.layoutPreferenceDataStore.nativePresentation.collectAsStateWithLifecycle(initialValue=13)
         val controlOrder by produceState(0x358d1,profile){viewModel.layoutPreferenceDataStore.nativeControlOrder(profile).collect { value=it }}
         val playerSettings by viewModel.playerSettingsDataStore.playerSettings.collectAsStateWithLifecycle(initialValue=PlayerSettings())
         val ready=profileReady&&uiState.layoutPreferencesReady&&rawStyles!=null
@@ -223,10 +224,10 @@ internal fun NativeHomeRoute(
         val latestProjection by rememberUpdatedState(projection to extras.copy(resume=returnNotice?.takeIf { it.profile==profile },resumeProgress=returnProgress?.takeIf { p -> returnNotice?.let { n -> n.profile==profile&&p.contentId==n.id&&p.contentType.equals(n.type,true)&&p.lastWatched>=n.started-5000&&p.lastWatched<=n.returned+120000 }==true }))
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
         val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,uiState.modernLandscapePostersEnabled,
-            uiState.focusedPosterBackdropExpandEnabled,instantFocus){
+            uiState.focusedPosterBackdropExpandEnabled,instantFocus,presentation){
             NativeEngineConfig(landscape=uiState.modernLandscapePostersEnabled,labels=uiState.posterLabelsEnabled,hero=uiState.heroSectionEnabled,
                 expand=uiState.focusedPosterBackdropExpandEnabled,instant=instantFocus,
-                focusBorder=true)
+                focusBorder=true,presentation=presentation)
         }
         val clockFlags=(if(playerSettings.streamAutoPlayMode==StreamAutoPlayMode.MANUAL)1 else 0) or
             (if(uiState.focusedPosterBackdropTrailerEnabled)2 else 0) or (if(instantFocus)4 else 0) or

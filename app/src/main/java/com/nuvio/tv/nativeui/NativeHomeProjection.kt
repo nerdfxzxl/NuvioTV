@@ -52,7 +52,7 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         opaque("title|${item.apiType}|${item.id}|$occurrence"),item.apiType,item.name,
         NativeTarget.Title(item,item.sourceAddonBaseUrl ?: base),art.registerChoices(listOfNotNull(any(item.poster),any(item.rawPosterUrl),any(item.background))),
         backdrop(item,hero,repair),if(repair)art.registerChoices(listOfNotNull(any(metahub(item.id,item.imdbId,"logo")),any(item.logo))) else art.register(item.logo),
-        listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),item.ageRating).joinToString(" · "),item.description.orEmpty(),titleFlags=flags(item))
+        listOfNotNull(item.releaseInfo,item.runtime,item.imdbRating?.let { "IMDb $it" },item.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),item.ageRating).joinToString(" · "),item.description.orEmpty(),ratingTenths=(item.imdbRating?.takeIf { it.isFinite()&&it>0 }?.times(10)?.roundToInt()?:0).coerceIn(0,100),titleFlags=flags(item))
     fun cwArt(id:String,thumbnail:String?,landscape:String?,background:String?,poster:String?):String =
         art.registerChoices(listOfNotNull(wide(if(state.useEpisodeThumbnailsInCw)thumbnail else null),
             wide(landscape),wide(background?.takeUnless { it==poster }),wide(metahub(id)),any(poster)))
