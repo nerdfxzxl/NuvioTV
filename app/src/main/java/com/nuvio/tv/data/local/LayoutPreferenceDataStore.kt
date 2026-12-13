@@ -98,11 +98,11 @@ class LayoutPreferenceDataStore @Inject constructor(
     }
 
     private val nativePresentationKey = intPreferencesKey("reborn_native_presentation")
-    internal val nativePresentation: Flow<Int> = profileFlow { it[nativePresentationKey] ?: 13 }
+    internal val nativePresentation: Flow<Int> = profileFlow { (it[nativePresentationKey] ?: 13) and 7 }
     internal suspend fun setNativePresentationFlag(bit:Int,enabled:Boolean) {
-        if(bit !in setOf(1,2,4,8,16))return
+        if(bit !in setOf(1,2,4))return
         store().edit { prefs ->
-            val old=prefs[nativePresentationKey] ?: 13
+            val old=(prefs[nativePresentationKey] ?: 13) and 7
             prefs[nativePresentationKey]=if(enabled) old or bit else old and bit.inv()
         }
     }

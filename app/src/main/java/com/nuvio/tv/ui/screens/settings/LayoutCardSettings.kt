@@ -93,22 +93,10 @@ internal fun LayoutContinueWatchingSection(
 
     if (uiState.continueWatchingEnabled) {
         SettingsToggleRow(
-            title = "Movie title logo",
-            subtitle = "Off uses title text.",
+            title = "Use title logos",
+            subtitle = "Show logos for movies and series. Off uses title text.",
             checked = (uiState.nativePresentation and 4) != 0,
             onToggle = { onEvent(LayoutSettingsEvent.SetNativePresentationFlag(4, (uiState.nativePresentation and 4) == 0)) }
-        )
-        SettingsToggleRow(
-            title = "Series title logo",
-            subtitle = "Off uses title text.",
-            checked = (uiState.nativePresentation and 8) != 0,
-            onToggle = { onEvent(LayoutSettingsEvent.SetNativePresentationFlag(8, (uiState.nativePresentation and 8) == 0)) }
-        )
-        SettingsToggleRow(
-            title = "Episode information above title",
-            subtitle = "Off places the episode line below the title.",
-            checked = (uiState.nativePresentation and 16) != 0,
-            onToggle = { onEvent(LayoutSettingsEvent.SetNativePresentationFlag(16, (uiState.nativePresentation and 16) == 0)) }
         )
         val firstStyleFocusRequester = remember { FocusRequester() }
         Row(

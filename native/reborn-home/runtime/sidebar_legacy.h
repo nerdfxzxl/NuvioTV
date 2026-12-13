@@ -12,7 +12,11 @@
 #define RH_TV_CAB_H 120.0f
 #define RH_TV_LINHA_H 79.0f
 #define RH_TV_STREAM_HEADER 78.0f
-#define RH_TV_STREAM_HINT 42.0f
+#define RH_TV_STREAM_HINT 76.0f
+#define RH_TV_STREAM_DUR .42f
+#define RH_TV_STREAM_STEP .05f
+#define RH_TV_STREAM_DY 22.f
+#define RH_TV_STREAM_HEIGHT_SPEED 10.f
 #define RH_TV_PILULA_H 74.0f
 #define RH_TV_PAD_X 18.0f
 #define RH_TV_PAD_BASE 14.0f

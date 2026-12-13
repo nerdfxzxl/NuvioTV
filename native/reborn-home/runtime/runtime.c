@@ -39,7 +39,7 @@ struct RhRuntime {
     unsigned control_order;
     uint32_t clock_notice_since;
     char clock_notice[96];
-    int menu_open,menu_index,menu_mask; float menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_panel_h,menu_focus[RH_TV_COUNT];
+    int menu_open,menu_index,menu_mask,menu_stream_expanded; float menu_stream_t,menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_panel_h,menu_focus[RH_TV_COUNT];
     int aux_mode,aux_focus,aux_first;
     char profile_name[160],profile_avatar[65]; unsigned profile_color,accent_color;
     int host_hold;uint32_t host_hold_since,hold_fade_since;float hold_fade;
@@ -129,7 +129,7 @@ int rh_runtime_begin(RhRuntime *r,uint64_t epoch){
     rh_runtime_cancel_input(r);
     memset(r->timeline_since,0,sizeof r->timeline_since);memset(r->timeline_col,0,sizeof r->timeline_col);memset(r->timeline_year,0,sizeof r->timeline_year);
     r->focus_row=r->focus_col=-1;r->preview_row=r->preview_col=-3;r->ok_down=r->ok_long=r->clock_focus=0;r->menu_open=0;r->menu_index=0;r->menu_alpha=r->menu_t=r->menu_v=r->menu_scroll=r->menu_scroll_v=r->menu_panel_h=0;
-    memset(r->menu_focus,0,sizeof r->menu_focus);r->host_hold=0;r->hold_fade=0;
+    memset(r->menu_focus,0,sizeof r->menu_focus);r->menu_stream_expanded=0;r->menu_stream_t=1000.f;r->host_hold=0;r->hold_fade=0;
     r->clock_w=r->clock_h=r->clock_vw=r->clock_vh=r->clock_alpha=r->control_alpha=r->clock_modal_alpha=0;
     r->control_open=r->control_focus=r->control_edit=r->clock_state=0;r->clock_notice[0]=0;
     r->aux_mode=r->aux_focus=r->aux_first=0;
@@ -147,7 +147,7 @@ int rh_runtime_submit(RhRuntime *r,const void *wire,size_t len){
     return r&&rh_catalog_decode(wire,len,&c)&&rh_mailbox_offer(&r->mailbox,c);
 }
 int rh_runtime_configure(RhRuntime *r,const RhRenderConfig *cfg){return r&&rh_render_configure(&r->session,cfg);}
-void rh_runtime_presentation(RhRuntime *r,unsigned flags){if(r)r->presentation=flags&31u;}
+void rh_runtime_presentation(RhRuntime *r,unsigned flags){if(r)r->presentation=flags&7u;}
 static RhGlDraw draw(RhCardRect q,GfxModo mode,float alpha,float radius){
     RhGlDraw d={0};d.mode=mode;d.x=q.x;d.y=q.y;d.w=q.w;d.h=q.h;d.radius=radius;
     d.color[0]=d.color[1]=d.color[2]=1;d.color[3]=alpha;
@@ -227,18 +227,27 @@ static void imdb_badge(RhRuntime *r,float x,float y,float h,const char *rating,T
     RhTextLine val=rh_text_line(r->text,style,rating,1,0xf3f2ef);
     if(val.tex)(void)rh_text_draw(r->text,val,x+w+10,y+(h-val.h)*.5f,alpha);
 }
-static void card_title_logo(RhRuntime *r,const RhServiceCard *c,RhCardRect q,float a,int priority,float open){
-    float p=anim_clamp(open,0,1);float mw=q.w*anim_mistura(.80f,.42f,p),mh=q.h*anim_mistura(.24f,.31f,p);
-    float bottom=q.y+q.h-q.h*anim_mistura(.075f,.065f,p);
+/* Interpolate endpoint rectangles, not an alignment computed from a card
+ * already expanding. This keeps logo motion reversible and avoids the
+ * quadratic sideways overshoot as focus travels right to left. */
+static void card_title_logo(RhRuntime *r,const RhServiceCard *c,RhCardRect q,float a,int priority,float open,float compact_w){
+    float p=anim_clamp(open,0,1);
+    float closed=compact_w>0?compact_w:q.w,expanded=compact_w>0?q.h*16.f/9.f:q.w;
     RhArtTexture t=rh_art_request(r->art,c->logo,0,priority);
     if(t.tex&&t.w>0&&t.h>0){
-        float aspect=t.w/(float)t.h,w=fminf(mw,mh*aspect),h=w/aspect;
-        RhGlDraw d=draw((RhCardRect){anim_mistura(q.x+(q.w-w)*.5f,q.x+q.w*.055f,p),bottom-h,w,h},GFX_ARTE,a,0);
+        float aspect=t.w/(float)t.h;
+        float w0=fminf(closed*.80f,q.h*.24f*aspect),w1=fminf(expanded*.42f,q.h*.31f*aspect);
+        float x=anim_mistura((closed-w0)*.5f,expanded*.055f,p);
+        float w=anim_mistura(w0,w1,p),h=w/aspect;
+        float bottom=q.y+q.h-q.h*anim_mistura(.075f,.065f,p);
+        RhGlDraw d=draw((RhCardRect){q.x+x,bottom-h,w,h},GFX_ARTE,a,0);
         d.texture=t.tex;d.texture_aspect=aspect;(void)rh_gl_draw(&r->gl,&d);
     }else{
         RhTextLine l=rh_text_line(r->text,TXT_CAPTION2,c->title,1,0xf6f7f9);
-        float w=fminf(mw,l.w),x=anim_mistura(q.x+(q.w-w)*.5f,q.x+q.w*.055f,p);
-        label(r,c->title,TXT_CAPTION2,x,bottom-l.h,w,.95f*a);
+        float w0=fminf(closed*.80f,l.w),w1=fminf(expanded*.42f,l.w);
+        float x=anim_mistura((closed-w0)*.5f,expanded*.055f,p),w=anim_mistura(w0,w1,p);
+        float bottom=q.y+q.h-q.h*anim_mistura(.075f,.065f,p);
+        label(r,c->title,TXT_CAPTION2,q.x+x,bottom-l.h,w,.95f*a);
     }
 }
 static void round_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float focus,float alpha){
@@ -429,10 +438,8 @@ static float cw_shown(RhRuntime *r,const RhServiceCard *s){
     r->cw_progress[slot].seen=r->now;
     return r->cw_progress[slot].shown=r->session.config.reduced?(float)s->progress:anim_mola(r->cw_progress[slot].shown,(float)s->progress,r->frame_dt,12);
 }
-static void cw_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float radius,float a){
+static void cw_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float a){
     float scale=q.w/NV_DESTAQUE_W,pad=NV_CW_PAD*scale,width=q.w-2*pad;
-    RhGlDraw veil=draw(q,GFX_BRILHO_TOPO,a*.94f,radius);veil.color[0]=veil.color[1]=veil.color[2]=0;
-    veil.par[0]=.75f;veil.par[1]=.10f;(void)rh_gl_draw(&r->gl,&veil);
     char badge[160]={0};
     if(s->next_up){if(s->air_label&&*s->air_label)snprintf(badge,sizeof badge,"%s",s->air_label);else snprintf(badge,sizeof badge,"Next up");}
     else if(s->remaining_min>0){
@@ -454,10 +461,9 @@ static void cw_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float radiu
     char ep[512]={0};
     if(has_ep)snprintf(ep,sizeof ep,"S%dE%d%s%s",s->season,s->episode,s->meta&&*s->meta?" · ":"",s->meta?s->meta:"");
     RhTextLine episode=rh_text_line(r->text,TXT_CW_META,ep,1,0xe6e8ee);
-    int above=(r->presentation&16u)!=0;
-    if(has_ep&&!above){base-=episode.h;cw_line(r,ep,TXT_CW_META,q.x+pad,base,width,0xe6e8ee,a);base-=6*scale;}
+    if(has_ep){base-=episode.h;cw_line(r,ep,TXT_CW_META,q.x+pad,base,width,0xe6e8ee,a);base-=6*scale;}
     RhArtTexture logo={0};
-    if(r->presentation&(series?8u:4u))logo=rh_art_request(r->art,s->logo,0,3);
+    if(r->presentation&4u)logo=rh_art_request(r->art,s->logo,0,3);
     if(logo.tex&&logo.w>0&&logo.h>0){
         float aspect=logo.w/(float)logo.h,ww=fminf(width*.78f,q.h*.29f*aspect),hh=ww/aspect;
         base-=hh;RhGlDraw d=draw((RhCardRect){q.x+pad,base,ww,hh},GFX_ARTE,a,0);d.texture=logo.tex;d.texture_aspect=aspect;(void)rh_gl_draw(&r->gl,&d);
@@ -465,7 +471,6 @@ static void cw_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float radiu
         RhTextLine title=rh_text_line(r->text,TXT_CW_TITULO,s->title,1,0xf7f8fa);
         base-=title.h;cw_line(r,s->title,TXT_CW_TITULO,q.x+pad,base,width,0xf7f8fa,a);
     }
-    if(has_ep&&above)cw_line(r,ep,TXT_CW_META,q.x+pad,base-episode.h-6*scale,width,0xe6e8ee,a);
     float shown=cw_shown(r,s);
     if(shown>.01f){
         float bh=NV_CW_BAR_H*scale,bw2=fminf(width,fmaxf(bh,width*shown/100.f));
@@ -556,12 +561,12 @@ static void card_sink(void *user,const RhRenderCard *card){
             label(r,s->meta,TXT_HERO_META,q.x+pad,q.y+q.h*.54f,tw,alpha);
             block(r,s->synopsis,TXT_HERO_SIN,q.x+pad,q.y+q.h*.65f,tw,q.h*.24f,alpha*.95f);
         }else if(row->kind==RH_ROW_CONTINUE||row->kind==RH_ROW_UPCOMING){
-            cw_card(r,s,q,radius,alpha);
+            cw_card(r,s,q,alpha);
         }else if(row->kind==RH_ROW_FOLDER){
             /* Collection artwork often already contains its title. No duplicate label. */
-            if(!ready.tex)card_title_logo(r,s,q,alpha,priority,1);
+            if(!ready.tex)card_title_logo(r,s,q,alpha,priority,1,0);
         }else if(art_wide||wide){
-            if((s->logo&&*s->logo)||!ready.tex|| (art_wide&&s->backdrop&&*s->backdrop&&strcmp(s->backdrop,s->poster)))card_title_logo(r,s,q,alpha,priority,expandable?card->open:(q.w>q.h?1.f:0.f));
+            if((s->logo&&*s->logo)||!ready.tex|| (art_wide&&s->backdrop&&*s->backdrop&&strcmp(s->backdrop,s->poster)))card_title_logo(r,s,q,alpha,priority,expandable?card->open:(q.w>q.h?1.f:0.f),expandable?q.h*m->width/fmaxf(1,m->height):0);
         }else if(r->session.config.geometry.poster_labels&&(!ready.tex||!s->poster||!*s->poster))
             label(r,s->title,TXT_CAPTION,q.x,q.y+q.h+8,q.w,alpha);
         if(row->kind==RH_ROW_CATALOG&&s->rating_tenths>0&&((r->presentation&2u)||((r->presentation&1u)&&card->focused&&m->width<m->height))){
@@ -808,6 +813,7 @@ static void menu_avatar(RhRuntime *r,RhCardRect q,float a,float scale){
     RhTextLine line=rh_text_line(r->text,TXT_CAPTION2,initials,scale,0xffffff);
     if(line.tex)(void)rh_text_draw(r->text,line,q.x+(q.w-line.w)*.5f,q.y+(q.h-line.h)*.5f,a);
 }
+static float menu_stream_ease(float t){t=anim_clamp(t,0,1);return t>=1?1:1-powf(2,-10*t);}
 static void menu_draw(RhRuntime *r){
     const RhGeometry *g=&r->session.config.geometry;
     float dt=r->frame_dt;int reduced=r->session.config.reduced;
@@ -827,6 +833,8 @@ static void menu_draw(RhRuntime *r){
     int sn=streaming_count(r);
     if(r->menu_index>=RH_TV_STREAM_FIRST+sn)r->menu_index=4;
     int expanded=r->menu_index>=RH_TV_STREAM_FIRST;
+    if(expanded!=r->menu_stream_expanded){r->menu_stream_expanded=expanded;r->menu_stream_t=0;}
+    r->menu_stream_t=reduced?1000.f:fminf(1000.f,r->menu_stream_t+dt);
     float section=base-RH_TV_PAD_BASE,total=base+(sn?(expanded?RH_TV_STREAM_HEADER+sn*RH_TV_LINHA_H:RH_TV_STREAM_HINT):0);
     float vis=fminf(total,g->height/scale-2*RH_TV_PAINEL_Y);
     float y0=expanded?section+RH_TV_STREAM_HEADER+(r->menu_index-RH_TV_STREAM_FIRST)*RH_TV_LINHA_H:ys[r->menu_index],want=r->menu_scroll,fh=r->menu_index==6?RH_TV_CAB_H:RH_TV_LINHA_H,slack=RH_TV_LINHA_H*.5f;
@@ -836,7 +844,7 @@ static void menu_draw(RhRuntime *r){
     RhTextLine home=rh_text_line(r->text,TXT_BODY,"Home",scale,0xf5f5f8);
     RhCardRect P={66*scale,44*scale,91*scale+home.w,60*scale};
     RhCardRect Q={RH_TV_PAINEL_X*scale,RH_TV_PAINEL_Y*scale,RH_TV_PAINEL_W*scale,vis*scale};
-    if(reduced||r->menu_panel_h<=0)r->menu_panel_h=Q.h;else r->menu_panel_h=Q.h+(r->menu_panel_h-Q.h)*expf(-14.f*dt);
+    if(reduced||r->menu_panel_h<=0)r->menu_panel_h=Q.h;else r->menu_panel_h=Q.h+(r->menu_panel_h-Q.h)*expf(-RH_TV_STREAM_HEIGHT_SPEED*dt);
     RhCardRect R={anim_mistura(P.x,Q.x,v),anim_mistura(P.y,Q.y,v),anim_mistura(P.w,Q.w,v),anim_mistura(P.h,r->menu_panel_h,v)};
     float radius=anim_mistura(P.h*.5f,RH_TV_RAIO*scale,v);
     float alpha=pa+(1-pa)*fminf(1,v*3);
@@ -845,7 +853,7 @@ static void menu_draw(RhRuntime *r){
         solid(r,(RhCardRect){0,0,edge,g->height},0,0,.22f*v);
         for(int i=1;i<=15;i++)solid(r,(RhCardRect){edge+(i-1)*20*scale,0,20*scale,g->height},0,0,.22f*v*(1-i/16.f));
     }
-    if(r->menu_open)menu_hit(r,(RhCardRect){0,0,g->width,g->height},-2);
+    if(r->menu_open){menu_hit(r,(RhCardRect){0,0,g->width,g->height},-2);menu_hit(r,R,-3);}
     if(!rh_gl_glass(&r->gl,R.x,R.y,R.w,R.h,radius,RH_TV_MIOLO_MIN,alpha,0,1))solid(r,R,radius,.1f,alpha);
     float ap=alpha*fmaxf(0,1-v*3);
     if(ap>.01f){
@@ -886,21 +894,24 @@ static void menu_draw(RhRuntime *r){
     }
     if(sn){
         float hx=Q.x+RH_TV_PAD_X*scale,hw=Q.w-2*RH_TV_PAD_X*scale;
-        float hy=top+(section+(expanded?RH_TV_STREAM_HEADER:RH_TV_STREAM_HINT)*.5f)*scale;
-        menu_label(r,expanded?"Streaming":"↓ Streaming",TXT_BODY,hx,hy,hw,scale,0xc8c8c8,ac);
-        if(!expanded&&r->menu_open)menu_hit(r,(RhCardRect){hx,hy-RH_TV_STREAM_HINT*.5f*scale,hw,RH_TV_STREAM_HINT*scale},RH_TV_STREAM_FIRST);
+        float e=menu_stream_ease((r->menu_stream_t-(expanded?RH_TV_STREAM_STEP:0))/RH_TV_STREAM_DUR);
+        float hy=top+(section+(expanded?RH_TV_STREAM_HEADER:RH_TV_STREAM_HINT)*.5f)*scale+RH_TV_STREAM_DY*(1-e)*scale;
+        menu_label(r,expanded?"STREAMING":"↓  Scroll down for streaming",expanded?TXT_TV_ROTULO:TXT_DET_META2,hx,hy,hw,scale,0xc8c8c8,ac*e);
+        if(!expanded&&r->menu_open&&hy+RH_TV_STREAM_HINT*.5f*scale<=R.y+R.h)menu_hit(r,(RhCardRect){hx,hy-RH_TV_STREAM_HINT*.5f*scale,hw,RH_TV_STREAM_HINT*scale},RH_TV_STREAM_FIRST);
         if(expanded)for(int i=0;i<sn;i++){
-            float cy=top+(section+RH_TV_STREAM_HEADER+(i+.5f)*RH_TV_LINHA_H)*scale;
+            float rise=menu_stream_ease((r->menu_stream_t-(i+2)*RH_TV_STREAM_STEP)/RH_TV_STREAM_DUR);
+            float opacity=ac*rise;
+            float cy=top+(section+RH_TV_STREAM_HEADER+(i+.5f)*RH_TV_LINHA_H+RH_TV_STREAM_DY*(1-rise))*scale;
             RhCardRect q={hx,cy-RH_TV_PILULA_H*.5f*scale,hw,RH_TV_PILULA_H*scale};
             if(q.y+q.h<Q.y||q.y>Q.y+Q.h)continue;
             float f=r->menu_index==i+RH_TV_STREAM_FIRST?1:0;
-            if(f>0)solid(r,q,q.h*.5f,.98f,ac);
+            if(f>0)solid(r,q,q.h*.5f,.98f,opacity);
             const RhServiceCard *card=&r->active->streaming[i];
             float cx=q.x+RH_TV_COL_CX*scale,d=48*scale,tx=q.x+RH_TV_ROT_X*scale;
             RhArtTexture t=rh_art_request(r->art,card->poster,0,5);
-            if(t.tex){RhGlDraw art=draw((RhCardRect){cx-d*.5f,cy-d*.5f,d,d},GFX_AVATAR,ac,0);art.texture=t.tex;art.texture_aspect=t.w/(float)t.h;(void)rh_gl_draw(&r->gl,&art);}
-            menu_label(r,card->title,TXT_TV_ROTULO,tx,cy,q.x+q.w-tx-16*scale,scale,f>.5f?0x161616:0xebebeb,ac);
-            if(r->menu_open&&q.y>=Q.y&&q.y+q.h<=Q.y+Q.h&&q.y+q.h<=R.y+R.h)menu_hit(r,q,RH_TV_STREAM_FIRST+i);
+            if(t.tex){RhGlDraw art=draw((RhCardRect){cx-d*.5f,cy-d*.5f,d,d},GFX_AVATAR,opacity,0);art.texture=t.tex;art.texture_aspect=t.w/(float)t.h;(void)rh_gl_draw(&r->gl,&art);}
+            menu_label(r,card->title,TXT_TV_ROTULO,tx,cy,q.x+q.w-tx-16*scale,scale,f>.5f?0x161616:0xebebeb,opacity);
+            if(rise>.8f&&r->menu_open&&q.y>=Q.y&&q.y+q.h<=Q.y+Q.h&&q.y+q.h<=R.y+R.h)menu_hit(r,q,RH_TV_STREAM_FIRST+i);
         }
     }
     rh_gl_pop_clip(&r->gl);
@@ -1620,7 +1631,7 @@ static int pointer_activate(RhRuntime *r,int held){
     if(r->control_open){if(row!=-6||col<0){r->control_open=0;return 1;}if(held)return 0;r->control_focus=col;return control_select(r,col);}
     if(row==-5)return context_touch(r,col,held);
     if(r->ctx_open)return 0;
-    if(row==-4){if(held)return 0;if(col==-1){menu_open(r);return 1;}if(col==-2){r->menu_open=0;return 1;}if(col==RH_TV_STREAM_FIRST&&r->menu_index<RH_TV_STREAM_FIRST&&streaming_count(r)>0){r->menu_index=RH_TV_STREAM_FIRST;return 1;}return menu_select(r,col);}
+    if(row==-4){if(held||col==-3)return 0;if(col==-1){menu_open(r);return 1;}if(col==-2){r->menu_open=0;return 1;}if(col==RH_TV_STREAM_FIRST&&r->menu_index<RH_TV_STREAM_FIRST&&streaming_count(r)>0){r->menu_index=RH_TV_STREAM_FIRST;return 1;}return menu_select(r,col);}
     if(row==-3){r->menu_open=0;r->clock_focus=1;return rh_runtime_activate(r,held);}
     if(r->menu_open){r->menu_open=0;return 1;}
     r->clock_focus=0;rh_render_touch_select(&r->session,row,col);
