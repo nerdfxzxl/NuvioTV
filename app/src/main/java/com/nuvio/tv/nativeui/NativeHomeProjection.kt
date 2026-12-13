@@ -95,7 +95,14 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
         when(row) {
             is HomeRow.Catalog -> {
                 val c=row.row;val seen=HashMap<String,Int>()
-                val cards=c.items.take(remaining).map { item ->
+                val real=c.items.filterNot { it.id.startsWith("__placeholder_")||it.id.isBlank() }
+                val fake=c.items.firstOrNull { it.id.startsWith("__placeholder_") }
+                if(real.isEmpty()&&fake!=null){
+                    val key=fake.id.removePrefix("__placeholder_").substringBeforeLast('_')
+                    append(opaque(c.stableKey()),c.catalogName,"",NativeRowKind.LOADING,NativeRowTarget.Loading(key),emptyList())
+                    continue
+                }
+                val cards=real.take(remaining).map { item ->
                     val key="${item.apiType}|${item.id}"
                     val n=seen.getOrDefault(key,0);seen[key]=n+1;title(item,c.addonBaseUrl,n)
                 }
@@ -118,7 +125,7 @@ internal fun projectNativeHome(state: HomeUiState,epoch: Long,revision: Long,
             }
         }
     }
-    val heroes=if(state.heroSectionEnabled) state.heroItems.distinctBy { it.apiType to it.id }.take(6).map { title(it,"",hero=true) } else emptyList()
+    val heroes=if(state.heroSectionEnabled) state.heroItems.filterNot { it.id.startsWith("__placeholder_")||it.id.isBlank() }.distinctBy { it.apiType to it.id }.take(6).map { title(it,"",hero=true) } else emptyList()
     val guide=extras.channels.take(384).map { c ->
         title(c.item,c.base).let { it.copy(id=opaque("guide|"+c.base+"|"+c.item.id),type="channel",meta=c.source) }
     }

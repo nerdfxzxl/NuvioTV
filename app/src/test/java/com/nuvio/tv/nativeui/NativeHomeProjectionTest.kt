@@ -32,6 +32,17 @@ class NativeHomeProjectionTest {
         assertNull(snapshot.resolve(action.copy(revision=8)))
         assertEquals(url,snapshot.artwork.resolve(snapshot.rows[0].cards[0].poster))
     }
+    @Test fun fakeCatalogEntriesBecomeNonInteractiveLoadingRows(){
+        val item=MetaPreview(id="__placeholder_addon_movie_later_0",type=ContentType.MOVIE,name=" ",
+            poster=null,posterShape=PosterShape.POSTER,background=null,logo=null,description=null,
+            releaseInfo=null,imdbRating=null,genres=emptyList())
+        val catalog=CatalogRow("addon","Addon","https://example.invalid","later","Later",ContentType.MOVIE,items=listOf(item),isLoading=true,hasMore=false)
+        val snapshot=projectNativeHome(HomeUiState(homeRows=listOf(HomeRow.Catalog(catalog)),heroItems=listOf(item),heroSectionEnabled=true),1,1)
+        assertEquals(NativeRowKind.LOADING,snapshot.rows.single().kind)
+        assertTrue(snapshot.rows.single().cards.isEmpty());assertTrue(snapshot.heroes.isEmpty())
+        assertEquals(NativeResolved.Row(NativeRowTarget.Loading("addon_movie_later")),snapshot.resolve(NativeAction(1,1,NativeActionKind.LOAD,0,-1)))
+        assertNull(snapshot.resolve(NativeAction(1,1,NativeActionKind.OPEN,0,0)))
+    }
     @Test fun landscapeArtworkUsesActualBackgroundBeforePortrait(){
         val poster="https://example.invalid/poster.jpg"
         val wide="https://example.invalid/wide.jpg"

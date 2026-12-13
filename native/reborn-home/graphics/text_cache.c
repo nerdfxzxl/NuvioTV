@@ -123,7 +123,7 @@ RhTextLine rh_text_bounded(RhTextCache *c,TxtEstilo style,const char *s,float wi
     for(int i=0;i<16;i++){
         FitEntry *e=&c->fits[i];
         if(e->source&&e->style==(int)style&&e->width==w&&e->lines==lines&&!strcmp(e->source,s)){
-            e->used=++c->serial;return rh_text_block(c,style,e->fitted,1,rgb,width);
+            e->used=++c->serial;return text_line(c,style,e->fitted,1,rgb,4096);
         }
         if(!e->source||e->used<c->fits[slot].used)slot=i;
     }
@@ -155,7 +155,7 @@ RhTextLine rh_text_bounded(RhTextCache *c,TxtEstilo style,const char *s,float wi
     FitEntry *e=&c->fits[slot];free(e->source);free(e->fitted);
     *e=(FitEntry){copy(s),copy(result),style,w,lines,++c->serial};
     if(!e->source||!e->fitted){free(e->source);free(e->fitted);memset(e,0,sizeof *e);}
-    return rh_text_block(c,style,result,1,rgb,width);
+    return text_line(c,style,result,1,rgb,4096);
 }
 int rh_text_draw(RhTextCache *c,RhTextLine l,float x,float y,float alpha){
     if(!c||!l.tex)return 0;

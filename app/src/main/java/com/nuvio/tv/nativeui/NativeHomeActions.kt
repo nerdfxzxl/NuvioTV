@@ -18,7 +18,9 @@ internal class NativeHomeActions(
     fun dispatch(a: NativeAction, target: NativeResolved<NativeTarget,NativeRowTarget>): Boolean {
         when(target) {
             is NativeResolved.Card -> when(val t=target.target) {
-                is NativeTarget.Title -> when(a.kind) {
+                is NativeTarget.Title -> {
+                    if(t.item.id.isBlank()||t.item.id.startsWith("__placeholder_"))return false
+                    when(a.kind) {
                     NativeActionKind.FOCUS -> viewModel.onItemFocus(t.item)
                     NativeActionKind.LONG -> longPress(t)
                     NativeActionKind.TITLE_REFRESH -> viewModel.refreshPosterLibraryStatus(t.item)
@@ -31,6 +33,7 @@ internal class NativeHomeActions(
                         viewModel.beginTrailerHandoff(t.item.id);detail(t.item.id,t.item.apiType,t.addonBaseUrl)
                     }
                     else -> return false
+                    }
                 }
                 is NativeTarget.Continue -> when(a.kind) {
                     NativeActionKind.OPEN,NativeActionKind.CONTINUE -> {
