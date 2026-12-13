@@ -27,7 +27,7 @@ fun ImdbRatingSourceLabel(
         val context = LocalContext.current
         val model = remember(context) {
             ImageRequest.Builder(context)
-                .data(R.raw.imdb_logo_2016)
+                .data(R.drawable.reborn_imdb)
                 .build()
         }
         AsyncImage(

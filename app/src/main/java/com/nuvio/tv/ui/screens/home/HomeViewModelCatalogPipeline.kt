@@ -488,9 +488,9 @@ internal fun HomeViewModel.loadCatalogPipeline(
                         // eager catalogs have completed, or let the debounce
                         // in scheduleUpdateCatalogRows coalesce intermediate
                         // arrivals.  When pending == 0 we always flush.
-                        if (pendingCatalogLoads == 0) {
+                        if (pendingCatalogLoads == 0 || hasRenderedFirstCatalog) {
                             scheduleUpdateCatalogRows()
-                        } else if (!hasRenderedFirstCatalog) {
+                        } else {
                             // First content arriving — show it quickly so the
                             // user sees something beyond placeholders.
                             scheduleUpdateCatalogRows()
@@ -525,9 +525,7 @@ internal fun HomeViewModel.loadCatalogPipeline(
                             catalogsLoadInProgress = false
                         }
                         // Same batching logic as success path.
-                        if (pendingCatalogLoads == 0 || !hasRenderedFirstCatalog) {
-                            scheduleUpdateCatalogRows()
-                        }
+                        scheduleUpdateCatalogRows()
                     }
                     NetworkResult.Loading -> {
                         /* Handled by individual row */

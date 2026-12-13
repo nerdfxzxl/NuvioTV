@@ -194,8 +194,11 @@ static void block(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,flo
 /* Legacy text is measured per complete line. Never clip half a glyph row. */
 static void bounded_synopsis(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,float w,float h,int maxlines,float a){
     if(!s||!*s||w<=0||h<=0)return;
-    RhTextLine t=rh_text_bounded(r->text,style,s,w,maxlines,0xffffff);
-    if(t.tex&&t.h<=h+2)(void)rh_text_draw(r->text,t,x,y,a);
+    for(int lines=maxlines;lines>0;lines--){
+        RhTextLine t=rh_text_bounded(r->text,style,s,w,lines,0xffffff);
+        if(!t.tex)return;
+        if(t.h<=h+2){(void)rh_text_draw(r->text,t,x,y,a);return;}
+    }
 }
 static void centered(RhRuntime *r,const char *s,TxtEstilo style,float x,float y,float w,float alpha){
     RhTextLine l=rh_text_line(r->text,style,s,1,0xffffff);
@@ -684,12 +687,12 @@ static void hero(RhRuntime *r,uint32_t now){
     if(r->pointer_down&&r->pointer_moved&&r->pointer_scroll==RH_SCROLL_HERO&&n>1){
         float d=anim_clamp(r->pointer_hero_dx/g->width,-1,1);
         int dir=d<0?1:-1;previous=current;current=(current+n+dir)%n;
-        dAnt=d;dAtu=dir+d;sliding=1;
+        dAnt=d*.04f*.72f;dAtu=(dir+d)*.07f*.72f;fade=fabsf(d);sliding=1;
     }else if(previous>=0&&previous<n&&previous!=current){
         if(r->hero_slide_dir){
             float time=r->session.config.reduced?1:fminf(1,(now-r->hero_fade_since)/RH_HERO_DESLIZA_MS);
-            float p=anim_mistura(r->hero_slide_from,1,anim_suave(time));
-            if(time<1){dAnt=-r->hero_slide_dir*p;dAtu=r->hero_slide_dir*(1-p);sliding=1;}
+            float p=anim_mistura(r->hero_slide_from,1,rh_hero_ease(time,.2f,.76f,.27f,1.f));
+            if(time<1){dAnt=-r->hero_slide_dir*p*.04f*.72f;dAtu=r->hero_slide_dir*(1-p)*.07f*.72f;fade=anim_mistura(r->hero_slide_from,1,rh_hero_ease(time,.25f,.1f,.25f,1.f));sliding=1;}
             else r->hero_previous=-1;
         }else{
             fade=r->session.config.reduced?1:fminf(1,(now-r->hero_fade_since)/NV_HERO_FADE_MS);
@@ -702,10 +705,10 @@ static void hero(RhRuntime *r,uint32_t now){
     }
     bg.x=dAtu*bg.w;
     const RhServiceCard *c=&r->active->heroes[current];
-    hero_art(r,c,bg,artAlpha*(sliding?(.35f+.65f*(1-fminf(1,fabsf(dAtu)))):fade),text_h);
+    hero_art(r,c,bg,artAlpha*fade,text_h);
     if(focused&&!sliding)video_draw(r,c,bg,0,fade*artAlpha);
     if(copyAlpha<=.004f)return;
-    float incoming=sliding?1-fminf(1,fabsf(dAtu)):fade;
+    float incoming=fade;
     if(previous>=0&&previous<n&&(sliding||fade<1))hero_copy_draw(r,&r->active->heroes[previous],g->content_x+dAnt*bg.w,y,text_h,copyAlpha*(1-incoming),compact,0);
     (void)hero_copy_draw(r,c,g->content_x+dAtu*bg.w,y,text_h,copyAlpha*incoming,compact,0);
     hero_points(r,g->width-g->content_x,y+text_h-28,n,current,copyAlpha);
