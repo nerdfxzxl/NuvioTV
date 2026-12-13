@@ -1268,7 +1268,7 @@ static void context_draw(RhRuntime *r){
         float f=r->ctx_focus_a[i]=reduced?(i==r->ctx_focus):anim_mola(r->ctx_focus_a[i],i==r->ctx_focus,dt,NV_MOLA_FOCO);
         if(f>.01f)solid(r,p,p.h*.5f,1,.14f*f*a);
         float lum=(.72f+.28f*f)*a;
-        context_icon(r,ops[i]==CTX_TITLE_OPTIONS?((c->title_flags&RH_TITLE_SAVED)?7:8):icons[ops[i]],(RhCardRect){p.x+20,p.y+(p.h-24)*.5f,24,24},.95f,lum);
+        context_icon(r,ops[i]==CTX_TITLE_OPTIONS?((c->title_flags&RH_TITLE_SAVED)?7:8):((ops[i]==CTX_TITLE_HISTORY&&(c->title_flags&RH_TITLE_WATCHED))?10:icons[ops[i]]),(RhCardRect){p.x+20,p.y+(p.h-24)*.5f,24,24},.95f,lum);
         const char *name=context_name(r,c,ops[i]);
         context_ink(r,name,TXT_PG_ROTULO,p.x+62,p.y+p.h*.5f,p.w-82,0xf3f2ef,lum);context_hit(r,p,i);
     }

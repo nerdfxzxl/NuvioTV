@@ -58,6 +58,7 @@ icons = {
     "aj_info.png": "d91648e473fde3e03ab89207d830adcf2daada47",
     "aj_rows-3.png": "4b9edf7df92529802392be48140baeff2742e910",
     "aj_eye.png": "5cb8354be8a31d5337badb6a694cccf7a7461ce0",
+    "aj_eye-off.png": "b038b9a994c150f225e94a3a6433984d079f6fcb",
     "aj_ellipsis.png": "d92df7f15abd4422b66856530b533b88e2bace9e",
     "aj_play.png": "b7d6956b27001a240a39cd352059073f44327d78",
     "pl_list.png": "64c83784a91abb4a4f1f721d37965a2467f78e54",

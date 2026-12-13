@@ -42,6 +42,7 @@ internal class NativeHomeArtwork(
         "d91648e473fde3e03ab89207d830adcf2daada47000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_info.png",
         "4b9edf7df92529802392be48140baeff2742e910000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_rows-3.png",
         "5cb8354be8a31d5337badb6a694cccf7a7461ce0000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_eye.png",
+        "b038b9a994c150f225e94a3a6433984d079f6fcb000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_eye-off.png",
         "d92df7f15abd4422b66856530b533b88e2bace9e000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_ellipsis.png",
         "b7d6956b27001a240a39cd352059073f44327d78000000000000000000000000" to "file:///android_asset/reborn-home/icons/aj_play.png",
         "64c83784a91abb4a4f1f721d37965a2467f78e54000000000000000000000000" to "file:///android_asset/reborn-home/icons/pl_list.png",
