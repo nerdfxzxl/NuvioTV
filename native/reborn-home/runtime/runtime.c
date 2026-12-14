@@ -40,7 +40,8 @@ struct RhRuntime {
     uint32_t clock_notice_since;
     char clock_notice[96];
     int menu_open,menu_index,menu_mask,menu_stream_expanded; float menu_stream_t,menu_alpha,menu_t,menu_v,menu_scroll,menu_scroll_v,menu_panel_h,menu_focus[RH_TV_COUNT];
-    int sidebar_only,sidebar_selected,sidebar_closing;GLuint sidebar_backdrop;
+    int sidebar_only,sidebar_selected,sidebar_closing,sidebar_pill_only;GLuint sidebar_backdrop;
+    RhCardRect sidebar_pill_rect;
     int aux_mode,aux_focus,aux_first;
     char profile_name[160],profile_avatar[65]; unsigned profile_color,accent_color;
     int host_hold;uint32_t host_hold_since,hold_fade_since;float hold_fade;
@@ -745,9 +746,22 @@ static int menu_move(const RhRuntime *r,int delta){
 static void menu_open(RhRuntime *r){r->control_open=0;r->menu_open=1;r->menu_index=r->sidebar_only?r->sidebar_selected:0;r->clock_focus=0;}
 void rh_runtime_sidebar_mode(RhRuntime *r,int selected,GLuint backdrop){
     if(!r)return;
+    r->sidebar_pill_only=selected>=16&&selected<16+RH_TV_COUNT;
+    if(r->sidebar_pill_only)selected-=16;
     r->sidebar_only=selected>=0&&selected<RH_TV_COUNT;
     r->sidebar_selected=r->sidebar_only?selected:0;r->sidebar_backdrop=backdrop;r->sidebar_closing=0;
-    if(r->sidebar_only){menu_open(r);rh_gl_forget_texture(&r->gl);}else r->menu_open=0;
+    if(r->sidebar_only){
+        if(r->sidebar_pill_only){r->menu_open=0;r->menu_index=selected;r->menu_alpha=1;r->menu_t=r->menu_v=0;}
+        else menu_open(r);
+        rh_gl_forget_texture(&r->gl);
+    }else r->menu_open=0;
+}
+int rh_runtime_sidebar_pill_bounds(RhRuntime *r,float bounds[4]){
+    if(!r||!bounds||!r->attached||!r->sidebar_pill_only||!r->active||r->sidebar_pill_rect.w<=0)return 0;
+    int id=r->sidebar_selected;
+    if(rh_tv_icons[id]&&!rh_art_request(r->art,rh_tv_icons[id],0,5).tex)return 0;
+    RhCardRect p=r->sidebar_pill_rect;
+    bounds[0]=p.x;bounds[1]=p.y;bounds[2]=p.w;bounds[3]=p.h;return 1;
 }
 static void menu_dismiss(RhRuntime *r){r->menu_open=0;if(r->sidebar_only)r->sidebar_closing=1;}
 static int menu_select(RhRuntime *r,int id){
@@ -852,6 +866,7 @@ static void menu_draw(RhRuntime *r){
     int current=r->sidebar_only?r->sidebar_selected:0;
     RhTextLine home=rh_text_line(r->text,TXT_BODY,rh_tv_names[current],scale,0xf5f5f8);
     RhCardRect P={66*scale,44*scale,91*scale+home.w,60*scale};
+    if(r->sidebar_pill_only)r->sidebar_pill_rect=P;
     RhCardRect Q={RH_TV_PAINEL_X*scale,RH_TV_PAINEL_Y*scale,RH_TV_PAINEL_W*scale,vis*scale};
     if(reduced||r->menu_panel_h<=0)r->menu_panel_h=Q.h;else r->menu_panel_h=Q.h+(r->menu_panel_h-Q.h)*expf(-RH_TV_STREAM_HEIGHT_SPEED*dt);
     RhCardRect R={anim_mistura(P.x,Q.x,v),anim_mistura(P.y,Q.y,v),anim_mistura(P.w,Q.w,v),anim_mistura(P.h,r->menu_panel_h,v)};

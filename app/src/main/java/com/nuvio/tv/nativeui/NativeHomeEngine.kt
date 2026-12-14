@@ -42,6 +42,8 @@ internal class NativeHomeEngine(
     fun top() = nativeTop(live())
     fun menuMask(mask:Int)=nativeMenuMask(live(),mask)
     fun sidebarMode(selected:Int,backdrop:Int)=nativeSidebarMode(live(),selected,backdrop)
+    fun sidebarPillBounds()=nativeSidebarPillBounds(live())
+    private external fun nativeSidebarPillBounds(handle:Long):FloatArray?
     private external fun nativeSidebarMode(handle:Long,selected:Int,backdrop:Int)
     fun profile(name:String,avatar:String,color:Int,accent:Int=0xffffff)=nativeProfile(live(),name,avatar,color,accent)
     fun hold(down:Boolean,now:Long,channel:Boolean=false)=nativeHold(live(),down,now,channel)

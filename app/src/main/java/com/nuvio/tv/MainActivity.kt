@@ -2082,6 +2082,7 @@ private fun ModernSidebarScaffold(
 
     var isSidebarExpanded by remember { mutableStateOf(false) }
     var nativeSidebarFailed by remember(currentRoute,activeProfileId){mutableStateOf(false)}
+    var nativePillFailed by remember(currentRoute,activeProfileId){mutableStateOf(false)}
     val nativeSidebarActive=isSidebarExpanded&&!nativeSidebarFailed&&showSidebar
     val hostContext=LocalContext.current
     var sidebarCollapsePending by remember { mutableStateOf(false) }
@@ -2474,7 +2475,7 @@ private fun ModernSidebarScaffold(
 
             if (
                 !sidebarCollapsed &&
-                !nativeSidebarActive && sidebarShowCollapsedPill
+                !nativeSidebarActive && (nativeSidebarFailed||nativePillFailed) && sidebarShowCollapsedPill
             ) {
                 CollapsedSidebarPill(
                     label = if(selectedDrawerItem.route==Screen.Discover.route)"Explore" else selectedDrawerItem.label,
@@ -2503,6 +2504,12 @@ private fun ModernSidebarScaffold(
                     }
                 )
             }
+        }
+        if(showSidebar&&!sidebarCollapsed&&!isSidebarExpanded&&!nativeSidebarFailed&&!nativePillFailed){
+            com.nuvio.tv.nativeui.NativeCollapsedSidebarPill(
+                selected=nativeHomeRoutes().indexOf(selectedDrawerRoute).coerceAtLeast(0),
+                onFailure={nativePillFailed=true},
+                onExpand={isSidebarExpanded=true;sidebarCollapsePending=false;pendingSidebarFocusRequest=true})
         }
         if(nativeSidebarActive){
             val selected=nativeHomeRoutes().indexOf(selectedDrawerRoute).coerceAtLeast(0)

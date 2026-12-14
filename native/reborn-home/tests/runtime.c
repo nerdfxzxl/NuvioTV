@@ -202,6 +202,11 @@ int main(int argc,char **argv){
     assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
     for(int i=0;i<120;i++)assert(rh_runtime_frame(r,320,180,28000+i*16,.016f,&frame));
     assert(last.kind==RH_ACTION_HOST&&last.col==119);
+    rh_runtime_sidebar_mode(r,20,backdrop);
+    float pill[4]={0};
+    for(int i=0;i<60;i++)assert(rh_runtime_frame(r,320,180,30000+i*16,.016f,&frame));
+    assert(rh_runtime_sidebar_pill_bounds(r,pill)&&pill[0]>0&&pill[1]>0&&pill[2]>pill[3]);
+    before=actions;assert(!rh_runtime_activate(r,0)&&actions==before);
     rh_runtime_sidebar_mode(r,-1,0);glDeleteTextures(1,&backdrop);
     assert(rh_runtime_begin(r,8)&&!rh_runtime_activate(r,0)&&!rh_runtime_submit(r,wire,(size_t)n));
     assert(rh_runtime_frame(r,320,180,20032,.016f,&frame)&&frame.draws==0);
