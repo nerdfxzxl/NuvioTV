@@ -187,6 +187,22 @@ int main(int argc,char **argv){
     assert(rh_runtime_key(r,RH_NAV_UP,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_LIBRARY&&last.col==1);
     assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
+    /* Same renderer on a host page: preserve its framebuffer and emit route commands. */
+    GLuint backdrop;glGenTextures(1,&backdrop);glBindTexture(GL_TEXTURE_2D,backdrop);
+    unsigned char blue[4]={12,48,210,255};glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,blue);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    rh_runtime_sidebar_mode(r,4,backdrop);
+    for(int i=0;i<60;i++)assert(rh_runtime_frame(r,320,180,26000+i*16,.016f,&frame));
+    unsigned char screen_pixel[4];glReadPixels(300,90,1,1,GL_RGBA,GL_UNSIGNED_BYTE,screen_pixel);assert(screen_pixel[2]>180&&screen_pixel[0]<30);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_HOST&&last.col==104);
+    rh_runtime_sidebar_mode(r,4,backdrop);
+    assert(rh_runtime_key(r,RH_NAV_DOWN,1,0,0)==RH_HOME_MOVED);
+    assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_FOLDER&&last.row==-2&&last.col==0);
+    rh_runtime_sidebar_mode(r,4,backdrop);
+    assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
+    for(int i=0;i<120;i++)assert(rh_runtime_frame(r,320,180,28000+i*16,.016f,&frame));
+    assert(last.kind==RH_ACTION_HOST&&last.col==119);
+    rh_runtime_sidebar_mode(r,-1,0);glDeleteTextures(1,&backdrop);
     assert(rh_runtime_begin(r,8)&&!rh_runtime_activate(r,0)&&!rh_runtime_submit(r,wire,(size_t)n));
     assert(rh_runtime_frame(r,320,180,20032,.016f,&frame)&&frame.draws==0);
     rh_runtime_destroy(r,1);free(wire);SDL_Quit();

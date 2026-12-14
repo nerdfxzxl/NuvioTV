@@ -158,6 +158,8 @@ JNIEXPORT void JNICALL JNI_FN(nativeTop)(JNIEnv *e,jobject obj,jlong handle){
     (void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_top(h->runtime);
 }
 
+JNIEXPORT void JNICALL JNI_FN(nativeSidebarMode)(JNIEnv *e,jobject obj,jlong handle,jint selected,jint backdrop){(void)e;(void)obj;Host *h=host(handle);if(h&&valid_context(h))rh_runtime_sidebar_mode(h->runtime,selected,(GLuint)backdrop);}
+
 JNIEXPORT void JNICALL JNI_FN(nativeMenuMask)(JNIEnv *e,jobject obj,jlong handle,jint mask){(void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_menu_mask(h->runtime,mask);}
 
 JNIEXPORT void JNICALL JNI_FN(nativeProfile)(JNIEnv *e,jobject obj,jlong handle,jstring name,jstring avatar,jint color,jint accent){
