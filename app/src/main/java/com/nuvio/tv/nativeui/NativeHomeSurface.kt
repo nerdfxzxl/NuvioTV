@@ -34,11 +34,12 @@ import kotlin.math.abs
 internal class NativeHomeSurface(
     context: Context,
     artwork: NativeHomeArtwork,
-    trailerPool:TrailerPlayerPool,
+    trailerPool:TrailerPlayerPool?,
     private val acknowledge: (Long,Long)->Unit,
     private val onAction: (NativeAction)->Unit,
     private val onPresented: ()->Unit,
-    private val onFailure: (String)->Unit
+    private val onFailure: (String)->Unit,
+    private val sidebarScene:NativeSidebarScene?=null
 ) : SurfaceView(context), SurfaceHolder.Callback, AutoCloseable {
     private val main=Handler(Looper.getMainLooper())
     private val closed=AtomicBoolean(false)
@@ -46,10 +47,10 @@ internal class NativeHomeSurface(
     private val gl=Handler(thread.looper)
     private val renderer=Renderer(artwork)
     private var trailerRequest:NativeTrailerRequest?=null
-    private val trailerController:NativeHomeTrailerController=NativeHomeTrailerController(trailerPool,
+    private val trailerController:NativeHomeTrailerController?=trailerPool?.let { NativeHomeTrailerController(it,
         aspect={ target,value -> post { it.videoAspect(target,value) } },
-        ended={ target -> if(trailerControllerSurfaceIs(target))setTrailer(null) })
-    private fun trailerControllerSurfaceIs(target:Surface):Boolean=trailerController.owns(target)
+        ended={ target -> if(trailerControllerSurfaceIs(target))setTrailer(null) }) }
+    private fun trailerControllerSurfaceIs(target:Surface):Boolean=trailerController?.owns(target)==true
     private val art=artwork
     private var foreground=false
     private var gesture=false
@@ -70,6 +71,7 @@ internal class NativeHomeSurface(
     }
     init {
         isFocusable=true;isFocusableInTouchMode=true
+        if(sidebarScene!=null)setZOrderOnTop(true)
         holder.addCallback(this)
     }
     private fun post(f:(Renderer)->Unit) {
@@ -84,7 +86,7 @@ internal class NativeHomeSurface(
     fun setTrailer(request:NativeTrailerRequest?){
         val next=request.takeIf { foreground&&!closed.get() }
         if(trailerRequest==next)return
-        trailerController.detach()
+        trailerController?.detach()
         trailerRequest=next
         post { it.setVideo(next) }
     }
@@ -223,7 +225,7 @@ internal class NativeHomeSurface(
     override fun performClick():Boolean { super.performClick();return true }
     override fun close(){
         if(!closed.compareAndSet(false,true))return
-        main.removeCallbacks(hold);holder.removeCallback(this);trailerRequest=null;trailerController.detach();art.close()
+        main.removeCallbacks(hold);holder.removeCallback(this);trailerRequest=null;trailerController?.detach();art.close()
         gl.post { try { renderer.release() } finally { thread.quitSafely() } }
     }
 
@@ -253,6 +255,7 @@ internal class NativeHomeSurface(
         private var failed=false
         private var videoRequest:NativeTrailerRequest?=null
         private var video:VideoBuffer?=null
+        private var sidebarTexture=0
         fun videoAspect(target:Surface,value:Float){video?.takeIf { it.surface===target }?.aspect=value.coerceIn(.2f,5f)}
         fun setVideo(request:NativeTrailerRequest?){
             if(videoRequest==request&&video!=null)return
@@ -280,7 +283,7 @@ internal class NativeHomeSurface(
                 st.setOnFrameAvailableListener({ b.framePending=true },gl)
                 main.post {
                     if(!closed.get()&&foreground&&trailerRequest==request){
-                        trailerController.attach(request,b.surface)
+                        trailerController?.attach(request,b.surface)
                     }
                 }
             }catch(t:Throwable){
@@ -356,8 +359,19 @@ internal class NativeHomeSurface(
             val mb=memory.totalMem/(1024L*1024L)
             val gpuMb=when { mb<1500->32L;mb<2000->96L;mb<3000->160L;mb<4000->192L;else->256L }
             val cpuMb=if(mb>=2000&&!memory.lowMemory)48L else 24L
-            check(engine!!.attach(NativeHomeFonts.load(this@NativeHomeSurface.context),gpuMb*1024*1024,cpuMb*1024*1024))
-            createVideo()
+            check(engine!!.attach(NativeHomeFonts.load(this@NativeHomeSurface.context),if(sidebarScene==null)gpuMb*1024*1024 else 16L*1024*1024,if(sidebarScene==null)cpuMb*1024*1024 else 8L*1024*1024))
+            if(sidebarScene!=null){
+                val names=IntArray(1);GLES20.glGenTextures(1,names,0);sidebarTexture=names[0]
+                check(sidebarTexture!=0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,sidebarTexture)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE)
+                android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,sidebarScene.bitmap,0)
+                check(GLES20.glGetError()==GLES20.GL_NO_ERROR)
+                engine!!.sidebarMode(sidebarScene.selected,sidebarTexture)
+            }else createVideo()
         }
         fun start(){
             if(!running||failed||closed.get()||width<=0||height<=0)return
@@ -408,6 +422,8 @@ internal class NativeHomeSurface(
             releaseVideo(valid&&EGL14.eglGetCurrentContext()==context)
             if(display!=EGL14.EGL_NO_DISPLAY){
                 if(!valid)EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
+                if(valid&&sidebarTexture!=0)GLES20.glDeleteTextures(1,intArrayOf(sidebarTexture),0)
+                sidebarTexture=0
                 engine?.detach()
                 EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT)
                 if(buffer!=EGL14.EGL_NO_SURFACE)EGL14.eglDestroySurface(display,buffer)
@@ -416,7 +432,7 @@ internal class NativeHomeSurface(
             }
             screen=EGL14.EGL_NO_SURFACE;buffer=EGL14.EGL_NO_SURFACE;context=EGL14.EGL_NO_CONTEXT;display=EGL14.EGL_NO_DISPLAY
         }
-        fun release(){running=false;destroyEgl(true);engine?.close();engine=null}
+        fun release(){running=false;try{destroyEgl(true);engine?.close();engine=null}finally{sidebarScene?.bitmap?.recycle()}}
         fun fail(t:Throwable){
             if(failed)return;failed=true;running=false
             android.util.Log.e("RebornHome","Native Home renderer failed",t)

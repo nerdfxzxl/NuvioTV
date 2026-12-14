@@ -2080,6 +2080,9 @@ private fun ModernSidebarScaffold(
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     var isSidebarExpanded by remember { mutableStateOf(false) }
+    var nativeSidebarFailed by remember(currentRoute,activeProfileId){mutableStateOf(false)}
+    val nativeSidebarActive=isSidebarExpanded&&!nativeSidebarFailed&&showSidebar
+    val hostContext=LocalContext.current
     var sidebarCollapsePending by remember { mutableStateOf(false) }
     var pendingContentFocusTransfer by remember { mutableStateOf(false) }
     var pendingSidebarFocusRequest by remember { mutableStateOf(false) }
@@ -2219,8 +2222,8 @@ private fun ModernSidebarScaffold(
         pendingContentFocusTransfer = false
     }
 
-    LaunchedEffect(isSidebarExpanded, pendingSidebarFocusRequest, showSidebar, selectedDrawerRoute) {
-        if (!showSidebar || !pendingSidebarFocusRequest || !isSidebarExpanded) {
+    LaunchedEffect(isSidebarExpanded, pendingSidebarFocusRequest, showSidebar, selectedDrawerRoute,nativeSidebarActive) {
+        if (nativeSidebarActive || !showSidebar || !pendingSidebarFocusRequest || !isSidebarExpanded) {
             return@LaunchedEffect
         }
         val targetRoute = selectedDrawerRoute ?: drawerItems.firstOrNull()?.route ?: run {
@@ -2240,7 +2243,7 @@ private fun ModernSidebarScaffold(
         drawerItems = drawerItems,
         selectedDrawerRoute = selectedDrawerRoute,
         drawerItemFocusRequesters = drawerItemFocusRequesters,
-        sidebarOwnsFocus = showSidebar && isSidebarExpanded && !sidebarCollapsePending,
+        sidebarOwnsFocus = showSidebar && isSidebarExpanded && !sidebarCollapsePending && !nativeSidebarActive,
         sidebarHasFocus = sidebarHasFocus
     )
 
@@ -2360,7 +2363,7 @@ private fun ModernSidebarScaffold(
 
         if (showSidebar && (sidebarVisible || sidebarShowExpandedPanel)) {
             val panelShape = RoundedCornerShape((40f*rhScale).dp)
-            val showExpandedPanel = isSidebarExpanded || sidebarShowExpandedPanel
+            val showExpandedPanel = nativeSidebarFailed && (isSidebarExpanded || sidebarShowExpandedPanel)
             val p=sidebarExpandProgress.coerceIn(0f,1f)
             val closedWidth=(150f*rhScale).dp
             val morphWidth=closedWidth+(openSidebarWidth-closedWidth)*p
@@ -2470,7 +2473,7 @@ private fun ModernSidebarScaffold(
 
             if (
                 !sidebarCollapsed &&
-                sidebarShowCollapsedPill
+                !nativeSidebarActive && sidebarShowCollapsedPill
             ) {
                 CollapsedSidebarPill(
                     label = if(selectedDrawerItem.route==Screen.Discover.route)"Explore" else selectedDrawerItem.label,
@@ -2499,6 +2502,33 @@ private fun ModernSidebarScaffold(
                     }
                 )
             }
+        }
+        if(nativeSidebarActive){
+            val selected=nativeHomeRoutes().indexOf(selectedDrawerRoute).coerceAtLeast(0)
+            com.nuvio.tv.nativeui.NativeSidebarOverlay(
+                selected=selected,
+                mask=nativeHomeMask(rootDrawerItems,showProfileSelector) or 768,
+                profile=com.nuvio.tv.nativeui.NativeHomeProfile(activeProfileName,activeProfileColorHex,activeProfileAvatarImageUrl),
+                accent=NuvioTheme.colors.Secondary.toArgb(),
+                streaming=streamingItems.map { com.nuvio.tv.nativeui.NativeSidebarFolder(it.route,it.label,it.streamingArtwork) },
+                onFailure={ nativeSidebarFailed=true;pendingSidebarFocusRequest=true },
+                onDismiss={isSidebarExpanded=false;sidebarCollapsePending=false;pendingSidebarFocusRequest=false;pendingContentFocusTransfer=true},
+                onSelect={command,folder ->
+                    keyboardController?.hide()
+                    isSidebarExpanded=false;sidebarCollapsePending=false;pendingSidebarFocusRequest=false;pendingContentFocusTransfer=true
+                    when {
+                        folder!=null -> navController.navigate(folder)
+                        command==106 -> if(showProfileSelector)onSwitchProfile()
+                        command==115||command==116 -> {
+                            com.nuvio.tv.nativeui.NativeHomeDestinationRequest.open(activeProfileId,command-114)
+                            onNavigate(Screen.Home.route);navigateToDrawerRoute(navController,currentRoute,Screen.Home.route)
+                        }
+                        command in 100..105 -> nativeHomeRoutes().getOrNull(command-100)?.takeIf { route ->rootDrawerItems.any{it.route==route} }?.let { route ->
+                            onNavigate(route);navigateToDrawerRoute(navController,currentRoute,route)
+                        }
+                    }
+                }
+            )
         }
     }
 }
