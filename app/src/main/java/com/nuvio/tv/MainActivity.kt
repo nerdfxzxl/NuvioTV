@@ -2593,8 +2593,8 @@ private fun RebornLegacySidebarPanel(
     Column(
         modifier=Modifier.fillMaxWidth().clip(panelShape)
             .then(if(blurEnabled) Modifier.hazeEffect(state=sidebarHazeState){blurRadius=(42*scale).dp;inputScale=HazeInputScale.Fixed(.66f)} else Modifier)
-            .background(if(blurEnabled)Color(0xE0111216) else Color(0xF8111216),panelShape)
-            .border((1.5f*scale).dp,Color.White.copy(alpha=.18f),panelShape)
+            .background(if(blurEnabled)Color(0x55373C44) else Color(0xE02A2E35),panelShape)
+            .border((1.5f*scale).dp,Brush.verticalGradient(listOf(Color.White.copy(alpha=.44f),Color.White.copy(alpha=.16f))),panelShape)
             .padding(horizontal=(18f*scale).dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement=Arrangement.spacedBy((5f*scale).dp)
@@ -2681,7 +2681,7 @@ private fun CollapsedSidebarPill(
         Text("‹",color=Color(0xFFF5F5F8),fontSize=(32f*scale).sp,modifier=Modifier.width((26f*scale).dp))
         Row(Modifier.height((60f*scale).dp).clip(shape)
             .then(if(blurEnabled&&hazeState!=null) Modifier.hazeEffect(state=hazeState){blurRadius=(32f*scale).dp;inputScale=HazeInputScale.Fixed(.66f)} else Modifier)
-            .background(Color(0xDD151619),shape).border((1f*scale).dp,Color.White.copy(alpha=.18f),shape)
+            .background(if(blurEnabled)Color(0x55373C44) else Color(0xE02A2E35),shape).border((1f*scale).dp,Brush.verticalGradient(listOf(Color.White.copy(alpha=.44f),Color.White.copy(alpha=.16f))),shape)
             .padding(start=(7f*scale).dp,end=(24f*scale).dp),verticalAlignment=Alignment.CenterVertically){
             Box(Modifier.size((46f*scale).dp).background(Color.White.copy(alpha=.22f),shape),contentAlignment=Alignment.Center){
                 val asset=when(route){

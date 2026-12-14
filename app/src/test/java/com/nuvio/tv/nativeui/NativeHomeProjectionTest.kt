@@ -90,6 +90,27 @@ class NativeHomeProjectionTest {
         assertTrue(choices.last().accepts(300,450))
         assertEquals(listOf(poster,raw,wide),snap.artwork.choices(snap.heroes[0].poster)!!.map { it.url })
     }
+    @Test fun latestIndianAndMalayalamOnlyPreferSeparateArtwork(){
+        val poster="https://example.invalid/stamped.jpg"
+        val raw="https://example.invalid/raw.jpg"
+        val backdrop="https://example.invalid/background.jpg"
+        val item=MetaPreview(id="tmdb:123",imdbId="tt123",type=ContentType.MOVIE,name="Example",
+            poster=poster,rawPosterUrl=raw,posterShape=PosterShape.POSTER,background=backdrop,
+            logo=null,description=null,releaseInfo=null,imdbRating=null,genres=emptyList())
+        fun row(id:String,name:String)=HomeRow.Catalog(CatalogRow("addon","Addon","https://example.invalid",id,name,ContentType.MOVIE,items=listOf(item)))
+        val snap=projectNativeHome(HomeUiState(homeRows=listOf(row("ml","Latest Malayalam - Movies"),row("in","Latest Indian"),row("other","Trending"))),1,1)
+        for(r in snap.rows.take(2)){
+            val c=r.cards.single()
+            assertEquals("https://images.metahub.space/poster/medium/tt123/img",snap.artwork.resolve(c.poster))
+            assertEquals("https://images.metahub.space/background/medium/tt123/img",snap.artwork.resolve(c.backdrop))
+            assertEquals("https://images.metahub.space/logo/medium/tt123/img",snap.artwork.resolve(c.logo))
+            assertTrue(snap.artwork.choices(c.poster)!!.any { it.url==raw })
+        }
+        val other=snap.rows.last().cards.single()
+        assertEquals(poster,snap.artwork.resolve(other.poster))
+        assertEquals(backdrop,snap.artwork.resolve(other.backdrop))
+        assertTrue(other.logo.isEmpty())
+    }
     @Test fun confirmedReturnBridgesMetadataWithoutReplacingNewerHistory(){
         fun p(watched:Long,position:Long)=WatchProgress("m","movie","Movie",null,null,null,"m",null,null,null,position,3600000,watched)
         val stale=ContinueWatchingItem.InProgress(p(100,600000),episodeDescription="Metadata")

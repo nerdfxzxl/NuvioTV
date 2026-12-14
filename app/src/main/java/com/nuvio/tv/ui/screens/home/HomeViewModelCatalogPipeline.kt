@@ -1042,8 +1042,10 @@ internal fun HomeViewModel.reconcilePosterStatusObserversPipeline(rows: List<Cat
                                 }
                             }
                             // Merge with existing status to preserve series entries.
+                            // A stale repository emission must not replace a pending optimistic toggle.
                             val merged = state.movieWatchedStatus
-                                .filterKeys { it !in desiredMovieKeys } + movieStatus
+                                .filterKeys { it !in desiredMovieKeys || it in state.movieWatchedPending } +
+                                movieStatus.filterKeys { it !in state.movieWatchedPending }
                             if (state.movieWatchedStatus == merged) {
                                 state
                             } else {
@@ -1084,7 +1086,8 @@ internal fun HomeViewModel.reconcilePosterStatusObserversPipeline(rows: List<Cat
                 }
                 _uiState.update { state ->
                     val merged = state.movieWatchedStatus
-                        .filterKeys { it !in allSeriesItemsByKey.keys } + seriesStatus
+                        .filterKeys { it !in allSeriesItemsByKey.keys || it in state.movieWatchedPending } +
+                        seriesStatus.filterKeys { it !in state.movieWatchedPending }
                     if (state.movieWatchedStatus == merged) state
                     else state.copy(movieWatchedStatus = merged)
                 }
@@ -1097,7 +1100,7 @@ internal fun HomeViewModel.reconcilePosterStatusObserversPipeline(rows: List<Cat
 
     _uiState.update { state ->
         val trimmedMovieWatchedPending =
-            state.movieWatchedPending.filterTo(linkedSetOf()) { it in desiredMovieKeys }
+            state.movieWatchedPending.filterTo(linkedSetOf()) { it in desiredMovieKeys || it in allSeriesItemsByKey.keys }
 
         if (trimmedMovieWatchedPending == state.movieWatchedPending) {
             state
