@@ -116,7 +116,11 @@ internal fun NativeSidebarOverlay(
         }
     }
     SideEffect{surface=native;native.menuMask(mask);native.profile(profile,accent)}
-    DisposableEffect(native){onDispose{native.close()}}
+    DisposableEffect(native){
+        val host=activity(context) as? com.nuvio.tv.MainActivity
+        host?.activeNativeSidebar=native
+        onDispose{if(host?.activeNativeSidebar===native)host.activeNativeSidebar=null;native.close()}
+    }
     AndroidView(factory={native},modifier=Modifier.fillMaxSize(),update={it.requestFocus()})
 }
 

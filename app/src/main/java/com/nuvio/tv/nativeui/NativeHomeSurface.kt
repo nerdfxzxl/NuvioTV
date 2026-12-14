@@ -176,6 +176,7 @@ internal class NativeHomeSurface(
             return true
         }
         if(event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER)){
+            if(sidebarScene!=null){if(event.action==KeyEvent.ACTION_UP&&!event.isCanceled)post { it.engine?.activate(false) };return true}
             if(event.action==KeyEvent.ACTION_DOWN){
                 if(event.repeatCount==0){armed=true;longFired=false;val now=event.eventTime;post { it.engine?.hold(true,now) };main.postDelayed(hold,700L)}
             }else if(event.action==KeyEvent.ACTION_UP){

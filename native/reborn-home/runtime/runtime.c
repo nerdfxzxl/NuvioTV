@@ -245,11 +245,16 @@ static void card_title_logo(RhRuntime *r,const RhServiceCard *c,RhCardRect q,flo
         RhGlDraw d=draw((RhCardRect){q.x+x,bottom-h,w,h},GFX_ARTE,a,0);
         d.texture=t.tex;d.texture_aspect=aspect;(void)rh_gl_draw(&r->gl,&d);
     }else{
-        RhTextLine l=rh_text_line(r->text,TXT_CAPTION2,c->title,1,0xf6f7f9);
-        float w0=fminf(closed*.80f,l.w),w1=fminf(expanded*.42f,l.w);
-        float x=anim_mistura((closed-w0)*.5f,expanded*.055f,p),w=anim_mistura(w0,w1,p);
+        /* Stable two/three-line bold title treatment, scaled as a single logo
+         * texture. No clipped glyphs or realignment during poster expansion. */
+        RhTextLine l=rh_text_block(r->text,TXT_ROW_TITULO,c->title,1,0xf6f7f9,fmaxf(120,closed*.88f));
+        if(!l.tex||l.w<=0||l.h<=0)return;
+        float aspect=l.w/(float)l.h;
+        float w0=fminf(closed*.86f,q.h*.27f*aspect),w1=fminf(expanded*.48f,q.h*.32f*aspect);
+        float x=anim_mistura((closed-w0)*.5f,expanded*.055f,p),w=anim_mistura(w0,w1,p),h=w/aspect;
         float bottom=q.y+q.h-q.h*anim_mistura(.075f,.065f,p);
-        label(r,c->title,TXT_CAPTION2,q.x+x,bottom-l.h,w,.95f*a);
+        RhGlDraw d=draw((RhCardRect){q.x+x,bottom-h,w,h},GFX_TEXTO,a,0);
+        d.texture=l.tex;d.texture_aspect=aspect;(void)rh_gl_draw(&r->gl,&d);
     }
 }
 static void round_card(RhRuntime *r,const RhServiceCard *s,RhCardRect q,float focus,float alpha){
@@ -568,13 +573,15 @@ static void card_sink(void *user,const RhRenderCard *card){
             /* Collection artwork often already contains its title. No duplicate label. */
             if(!ready.tex)card_title_logo(r,s,q,alpha,priority,1,0);
         }else if(art_wide||wide){
-            if((s->logo&&*s->logo)||!ready.tex|| (art_wide&&s->backdrop&&*s->backdrop&&strcmp(s->backdrop,s->poster)))card_title_logo(r,s,q,alpha,priority,expandable?card->open:(q.w>q.h?1.f:0.f),expandable?q.h*m->width/fmaxf(1,m->height):0);
+            if((s->logo&&*s->logo)||!ready.tex||art_wide||wide)card_title_logo(r,s,q,alpha,priority,expandable?card->open:(q.w>q.h?1.f:0.f),expandable?q.h*m->width/fmaxf(1,m->height):0);
         }else if(r->session.config.geometry.poster_labels&&(!ready.tex||!s->poster||!*s->poster))
             label(r,s->title,TXT_CAPTION,q.x,q.y+q.h+8,q.w,alpha);
         if(row->kind==RH_ROW_CATALOG&&s->rating_tenths>0&&((r->presentation&2u)||((r->presentation&1u)&&card->focused&&m->width<m->height))){
             char score[16];snprintf(score,sizeof score,"%d.%d",s->rating_tenths/10,s->rating_tenths%10);
-            float h=fminf(23,q.h*.11f),w=h*190.f/96.f+54;
-            if(q.w>w+16){RhCardRect b={q.x+q.w-w-10,q.y+10,w,h+12};solid(r,b,7,.03f,.82f*alpha);imdb_badge(r,b.x+6,b.y+6,h,score,TXT_MINI,alpha);}
+            float h=fminf(23,q.h*.11f);
+            RhTextLine val=rh_text_line(r->text,TXT_MINI,score,1,0xf3f2ef);
+            float w=h*190.f/96.f+10+val.w;
+            if(q.w>w+16)imdb_badge(r,q.x+q.w-w-12,q.y+q.h-h-(s->progress>0?19:12),h,score,TXT_MINI,alpha);
         }
         if(s->progress>0&&row->kind!=RH_ROW_CONTINUE&&row->kind!=RH_ROW_UPCOMING){
             solid(r,(RhCardRect){q.x+8,q.y+q.h-12,q.w-16,4},2,.35f,alpha);
@@ -635,7 +642,7 @@ static RhHeroCopy hero_copy_draw(RhRuntime *r,const RhServiceCard *c,float x,flo
     int lines=4;
     RhTextLine syn=rh_text_bounded(r->text,TXT_HERO_SIN,c->synopsis,width,lines,0xffffff);
     float hSin=syn.tex?syn.h:0;
-    float base=y+text_h-58;
+    float base=y+text_h-30;
     float gap=22,minTop=y+(compact?132:54);
     RhHeroCopy p=rh_hero_copy(base,hSin,*meta!=0,*rating!=0,0,logoH,0,gap,minTop,0,0);
     if(compact)while(p.logo<minTop&&hSin>0){
@@ -694,7 +701,8 @@ static void hero(RhRuntime *r,uint32_t now){
     RhGeometryVariant variant={0};variant.mobile=r->session.config.mobile;variant.stage_split=r->session.stage_split;
     int compact=r->session.config.mobile&&g->height>g->width;
     float y=fminf(0,-(h->scroll_y+rh_dynamic_variant_hero_push(g,&variant)));
-    float text_h=compact?600:NV_DIN_HERO_H,art_h=compact?600:g->height;
+    float art_h=compact?600:g->height;
+    float text_h=compact?art_h:fminf(art_h,fmaxf(NV_DIN_HERO_H,g->height-22));
     float slide=-y;
     float t=anim_clamp((slide-NV_DIN_ARTE_FADE_A)/(NV_DIN_ARTE_FADE_B-NV_DIN_ARTE_FADE_A),0,1);
     float artAlpha=1-t*t*(3-2*t),copyAlpha=anim_clamp(1-slide/320.f,0,1);
@@ -1254,12 +1262,12 @@ static const char *context_name(RhRuntime *r,const RhServiceCard *c,int op){
     static const char *names[]={"Go to details","Add to library","Row style","Resume","Start from beginning","Choose stream","Mark as watched","Instant focus: Off","Mark as watched","Dismiss"};
     int flags=c->title_flags;
     if(op==CTX_TITLE_OPTIONS){
-        if(flags&RH_TITLE_LIBRARY_PENDING)return "Updating library...";
+        /* Pending locks input, not presentation. Optimistic host status is visible immediately. */
         if(flags&RH_TITLE_REMOTE_LISTS)return flags&RH_TITLE_SAVED?"Remove from library":"Add to library";
         if(flags&RH_TITLE_SAVED_KNOWN)return flags&RH_TITLE_SAVED?"Remove from library":"Add to library";
     }
     if(op==CTX_TITLE_HISTORY){
-        if(flags&RH_TITLE_WATCHED_PENDING)return "Updating history...";
+        /* Keep the inverse action visible during the write. */
         if(flags&RH_TITLE_WATCHED)return "Mark as unwatched";
     }
     if(op==CTX_INSTANT&&r->session.config.instant)return "Instant focus: On";
@@ -1287,7 +1295,7 @@ static void context_draw(RhRuntime *r){
     int landscape=anchor.w>anchor.h&&anchor.h>1;
     float aspect=landscape?16.f/9.f:2.f/3.f;
     float maxpw=fmaxf(30,g->width-2*edge-gap-w);
-    float ph=fminf(g->height-2*edge,fminf(maxpw/aspect,fmaxf(180.f,anchor.h*1.10f)));
+    float ph=fminf(g->height-2*edge,fminf(maxpw/aspect,fmaxf(g->height*.52f,anchor.h*1.42f)));
     float pw=ph*aspect;
     float groupw=pw+w+gap;
     int menu_right=anchor.x+anchor.w*.5f<=g->width*.5f;
@@ -1302,7 +1310,7 @@ static void context_draw(RhRuntime *r){
     if(line<16)return;
     if(!rh_gl_glass(&r->gl,0,0,g->width,g->height,0,.30f,a,0,1))
         solid(r,(RhCardRect){0,0,g->width,g->height},0,0,.55f*a);
-    solid(r,(RhCardRect){0,0,g->width,g->height},0,0,.24f*a);
+    solid(r,(RhCardRect){0,0,g->width,g->height},0,0,.10f*a);
     context_hit(r,(RhCardRect){0,0,g->width,g->height},-1);
     artwork(r,landscape?first(c->backdrop,c->poster):first(c->poster,c->backdrop),art,0,4,a,1,18);
     context_hit(r,art,-2);

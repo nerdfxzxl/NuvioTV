@@ -162,21 +162,21 @@ static void glass_uniforms(RhGles *g,RhGlProgram *p,const RhGlDraw *d,float radi
     glUniform4f(p->glass_v1,(bar?24.f:38.f)*sy,bar?.6f:0,fmaxf(sy,1),source?1:0);
     glUniform2f(p->glass_uv,1.f/g->width,-1.f/g->height);
     float tint=fmaxf(0,fminf(1,d->glass_tint));
+    /* Reborn clear glass: retain more backdrop, stronger directional rim,
+     * neutral smoke rather than black scrim. Same blur passes and shader. */
     if(bar){
-        glUniform4f(p->glass_top,.071f,.078f,.094f,.90f*tint);
-        glUniform4f(p->glass_bottom,.071f,.078f,.094f,fminf(1,1.06f*tint));
+        glUniform4f(p->glass_top,.25f,.27f,.30f,.22f*tint);
+        glUniform4f(p->glass_bottom,.13f,.15f,.18f,.32f*tint);
     }else{
-        /* Legacy neutral panel, independent of poster palette. */
-        const float c=.075f;
-        glUniform4f(p->glass_top,c,c,c,source?.85f*tint:tint);
-        glUniform4f(p->glass_bottom,c,c,c,tint);
+        glUniform4f(p->glass_top,.22f,.24f,.27f,source?.25f*tint:.62f*tint);
+        glUniform4f(p->glass_bottom,.12f,.14f,.17f,source?.35f*tint:.80f*tint);
     }
-    glUniform4f(p->glass_rim,1,1,1,.14f);
-    glUniform4f(p->glass_rim_light,1,1,1,.28f);
-    glUniform4f(p->glass_edge,1,1,1,.14f);
+    glUniform4f(p->glass_rim,1,1,1,.23f);
+    glUniform4f(p->glass_rim_light,1,1,1,.46f);
+    glUniform4f(p->glass_edge,1,1,1,.25f);
     glUniform3f(p->glass_direction,-.35f,-.94f,0);
-    glUniform4f(p->glass_spec,-.7071f,-.7071f,3,bar?0:.80f);
-    glUniform4f(p->glass_density,.125f,.72f,.82f,1.f);
+    glUniform4f(p->glass_spec,-.7071f,-.7071f,3,bar?.40f:.72f);
+    glUniform4f(p->glass_density,.25f,.40f,.50f,1.f);
     glUniform4f(p->glass_sample,(d->x+d->w*.5f)/g->logical_w,1-(d->y+d->h*.5f)/g->logical_h,d->w*.25f/g->logical_w,d->h*.25f/g->logical_h);
     glUniform1i(p->glass_noise,3);glUniform2f(p->glass_noise_scale,g->width/(float)RH_VID_NOISE_N,g->height/(float)RH_VID_NOISE_N);
     glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_2D,g->glass_noise);glActiveTexture(GL_TEXTURE0);

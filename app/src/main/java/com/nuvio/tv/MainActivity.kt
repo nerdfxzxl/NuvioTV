@@ -1496,8 +1496,12 @@ open class MainActivity : ComponentActivity() {
         PhoneDpadGestureController(this, ::emitPhoneGestureKey)
     }
     private var interceptPhoneGesture = false
+    internal var activeNativeSidebar:NativeHomeSurface?=null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        activeNativeSidebar?.takeIf { it.isShown }?.let { sidebar ->
+            if(sidebar.dispatchTouchEvent(event))return true
+        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             val imeVisible = ViewCompat.getRootWindowInsets(window.decorView)
                 ?.isVisible(WindowInsetsCompat.Type.ime()) == true
@@ -1524,6 +1528,10 @@ open class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (ambientIdleController.consumeKeyEvent(event)) return true
+        activeNativeSidebar?.takeIf { it.isShown }?.let { sidebar ->
+            if(event.keyCode==KeyEvent.KEYCODE_BACK){if(event.action==KeyEvent.ACTION_UP)sidebar.dispatchBack();return true}
+            if(sidebar.dispatchKeyEvent(event))return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (longPressBackHeld.value) {
                 if (event.action == KeyEvent.ACTION_UP) longPressBackHeld.value = false

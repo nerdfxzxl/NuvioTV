@@ -83,7 +83,7 @@ fun HomeViewModel.refreshPosterLibraryStatus(item: MetaPreview) {
         runCatching {
             val isInLibrary = libraryRepository.isInLibrary(item.id, item.apiType).first()
             _uiState.update { state ->
-                if (state.posterLibraryMembership[statusKey] == isInLibrary) state
+                if (statusKey in state.posterLibraryPending || state.posterLibraryMembership[statusKey] == isInLibrary) state
                 else state.copy(
                     posterLibraryMembership = state.posterLibraryMembership + (statusKey to isInLibrary)
                 )
@@ -96,27 +96,18 @@ fun HomeViewModel.togglePosterLibrary(item: MetaPreview, addonBaseUrl: String?) 
     val statusKey = homeItemStatusKey(item.id, item.apiType)
     if (statusKey in _uiState.value.posterLibraryPending) return
 
+    val previous = _uiState.value.posterLibraryMembership[statusKey] == true
     _uiState.update { state ->
-        state.copy(posterLibraryPending = state.posterLibraryPending + statusKey)
+        state.copy(posterLibraryPending = state.posterLibraryPending + statusKey,
+            posterLibraryMembership = state.posterLibraryMembership + (statusKey to !previous))
     }
-
     viewModelScope.launch {
-        runCatching {
-            libraryRepository.toggleDefault(item.toLibraryEntryInput(addonBaseUrl))
-        }.onFailure { error ->
-            Log.w(HomeViewModel.TAG, "Failed to toggle poster library for ${item.id}: ${error.message}")
-        }
-        runCatching {
-            val isNowInLibrary = libraryRepository.isInLibrary(item.id, item.apiType).first()
-            _uiState.update { state ->
-                state.copy(
-                    posterLibraryMembership = state.posterLibraryMembership + (statusKey to isNowInLibrary)
-                )
-            }
-        }
-        _uiState.update { state ->
-            state.copy(posterLibraryPending = state.posterLibraryPending - statusKey)
-        }
+        val result = runCatching { libraryRepository.toggleDefault(item.toLibraryEntryInput(addonBaseUrl)) }
+        result.onFailure { error -> Log.w(HomeViewModel.TAG, "Failed to toggle poster library for ${item.id}: ${error.message}") }
+        val confirmed = runCatching { libraryRepository.isInLibrary(item.id, item.apiType).first() }
+            .getOrDefault(if(result.isSuccess)!previous else previous)
+        _uiState.update { state -> state.copy(posterLibraryPending = state.posterLibraryPending - statusKey,
+            posterLibraryMembership = state.posterLibraryMembership + (statusKey to confirmed)) }
     }
 }
 
@@ -322,12 +313,13 @@ fun HomeViewModel.togglePosterMovieWatched(item: MetaPreview) {
     val statusKey = homeItemStatusKey(item.id, item.apiType)
     if (statusKey in _uiState.value.movieWatchedPending) return
 
+    val currentlyWatched = _uiState.value.movieWatchedStatus[statusKey] == true
     _uiState.update { state ->
-        state.copy(movieWatchedPending = state.movieWatchedPending + statusKey)
+        state.copy(movieWatchedPending = state.movieWatchedPending + statusKey,
+            movieWatchedStatus = state.movieWatchedStatus + (statusKey to !currentlyWatched))
     }
 
     viewModelScope.launch {
-        val currentlyWatched = _uiState.value.movieWatchedStatus[statusKey] == true
         runCatching {
             if (currentlyWatched) {
                 watchProgressRepository.removeFromHistory(item.id, videoId = item.imdbId)
@@ -336,6 +328,7 @@ fun HomeViewModel.togglePosterMovieWatched(item: MetaPreview) {
             }
         }.onFailure { error ->
             Log.w(HomeViewModel.TAG, "Failed to toggle poster watched status for ${item.id}: ${error.message}")
+            _uiState.update { state -> state.copy(movieWatchedStatus=state.movieWatchedStatus+(statusKey to currentlyWatched)) }
         }
         _uiState.update { state ->
             state.copy(movieWatchedPending = state.movieWatchedPending - statusKey)
