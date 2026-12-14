@@ -165,6 +165,8 @@ JNIEXPORT jfloatArray JNICALL JNI_FN(nativeSidebarPillBounds)(JNIEnv *e,jobject 
     jfloatArray a=(*e)->NewFloatArray(e,4);if(a)(*e)->SetFloatArrayRegion(e,a,0,4,p);return a;
 }
 
+JNIEXPORT void JNICALL JNI_FN(nativeDepth)(JNIEnv *e,jobject obj,jlong handle,jint mask,jint edge,jint sheen,jint coverage){(void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_depth(h->runtime,mask,edge,sheen,coverage);}
+
 JNIEXPORT void JNICALL JNI_FN(nativeMenuMask)(JNIEnv *e,jobject obj,jlong handle,jint mask){(void)e;(void)obj;Host *h=host(handle);if(h)rh_runtime_menu_mask(h->runtime,mask);}
 
 JNIEXPORT void JNICALL JNI_FN(nativeProfile)(JNIEnv *e,jobject obj,jlong handle,jstring name,jstring avatar,jint color,jint accent){

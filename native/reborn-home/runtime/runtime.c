@@ -30,7 +30,8 @@ struct RhRuntime {
     float frame_dt;
     uint32_t timeline_since[RH_HOME_MAX_ROWS];
     float timeline_col[RH_HOME_MAX_ROWS],timeline_year[RH_HOME_MAX_ROWS];
-    float radius;
+    float radius,depth_edge,depth_sheen,depth_coverage;
+    int depth_mask;
     RhGesture gesture;
     uint32_t now,ok_since;
     int ok_down,ok_long,gesture_enabled,clock_focus;
@@ -150,6 +151,10 @@ int rh_runtime_submit(RhRuntime *r,const void *wire,size_t len){
 }
 int rh_runtime_configure(RhRuntime *r,const RhRenderConfig *cfg){return r&&rh_render_configure(&r->session,cfg);}
 void rh_runtime_presentation(RhRuntime *r,unsigned flags){if(r)r->presentation=flags&7u;}
+void rh_runtime_depth(RhRuntime *r,int mask,int edge,int sheen,int coverage){
+    if(!r)return;
+    r->depth_mask=mask&3;r->depth_edge=anim_clamp(edge/100.f,0,1);r->depth_sheen=anim_clamp(sheen/100.f,0,1);r->depth_coverage=anim_clamp(coverage/100.f,0,1);
+}
 static RhGlDraw draw(RhCardRect q,GfxModo mode,float alpha,float radius){
     RhGlDraw d={0};d.mode=mode;d.x=q.x;d.y=q.y;d.w=q.w;d.h=q.h;d.radius=radius;
     d.color[0]=d.color[1]=d.color[2]=1;d.color[3]=alpha;
@@ -159,6 +164,19 @@ static RhGlDraw draw(RhCardRect q,GfxModo mode,float alpha,float radius){
 static void solid(RhRuntime *r,RhCardRect q,float radius,float gray,float alpha){
     RhGlDraw d=draw(q,GFX_COR,alpha,radius);d.color[0]=d.color[1]=d.color[2]=gray;
     (void)rh_gl_draw(&r->gl,&d);
+}
+/* NuvioTV CardDepthEffect.kt: vertical white edge gradient and a
+ * 22% top sheen, with the original profile strengths and surface toggles. */
+static void card_depth(RhRuntime *r,RhCardRect q,float radius,float a,int surface){
+    if(!(r->depth_mask&surface)||q.h<=1||q.w<=1||a<=.004f)return;
+    if(r->depth_edge>0){
+        RhGlDraw d=draw(q,GFX_ANEL,r->depth_edge*a,radius);
+        d.par[0]=1.5f/q.h;d.focus=-1;d.border=r->depth_coverage;(void)rh_gl_draw(&r->gl,&d);
+    }
+    if(r->depth_sheen>0){
+        RhGlDraw d=draw(q,GFX_BRILHO_TOPO,r->depth_sheen*a,radius);
+        d.par[0]=.22f;d.focus=-1;(void)rh_gl_draw(&r->gl,&d);
+    }
 }
 static void artwork(RhRuntime *r,const char *key,RhCardRect q,int hero,int priority,float alpha,float focus,float radius){
     RhArtTexture t=rh_art_request(r->art,key,hero,priority);
@@ -513,7 +531,7 @@ static void card_sink(void *user,const RhRenderCard *card){
         if(caption.tex)(void)rh_text_draw(r->text,caption,q.x+(q.w-caption.w)*.5f,by+arrow.h+14,alpha);
     } else {
         const RhServiceCard *s=&row->cards[card->col];
-        if(card->type==FILEIRA_REDONDA){round_card(r,s,q,card->focus,alpha);return;}
+        if(card->type==FILEIRA_REDONDA){round_card(r,s,q,card->focus,alpha);card_depth(r,q,radius,alpha,1);return;}
         if(card->type==FILEIRA_TOP10_NUM)numeral(r,card,alpha*rank_alpha(r,card->row));
         if(card->type==FILEIRA_FICHA){
             RhCardRect island=rh_ficha_island(q);
@@ -572,8 +590,8 @@ static void card_sink(void *user,const RhRenderCard *card){
         }else if(row->kind==RH_ROW_FOLDER){
             /* Collection artwork often already contains its title. No duplicate label. */
             if(!ready.tex)card_title_logo(r,s,q,alpha,priority,1,0);
-        }else if(art_wide||wide){
-            if((s->logo&&*s->logo)||!ready.tex||art_wide||wide)card_title_logo(r,s,q,alpha,priority,expandable?card->open:(q.w>q.h?1.f:0.f),expandable?q.h*m->width/fmaxf(1,m->height):0);
+        }else if(art_wide||wide||!strcasecmp(row->title,"Latest Malayalam")||!strcasecmp(row->title,"Latest Indian")||!strcasecmp(row->title,"Latest Malayalam - Movies")||!strcasecmp(row->title,"Latest Indian - Movies")){
+            if((s->logo&&*s->logo)||!ready.tex||!strcasecmp(row->title,"Latest Malayalam")||!strcasecmp(row->title,"Latest Indian")||!strcasecmp(row->title,"Latest Malayalam - Movies")||!strcasecmp(row->title,"Latest Indian - Movies")||(art_wide&&s->backdrop&&*s->backdrop&&strcmp(s->backdrop,s->poster)))card_title_logo(r,s,q,alpha,priority,expandable?card->open:(q.w>q.h?1.f:0.f),expandable?q.h*m->width/fmaxf(1,m->height):0);
         }else if(r->session.config.geometry.poster_labels&&(!ready.tex||!s->poster||!*s->poster))
             label(r,s->title,TXT_CAPTION,q.x,q.y+q.h+8,q.w,alpha);
         if(row->kind==RH_ROW_CATALOG&&s->rating_tenths>0&&((r->presentation&2u)||((r->presentation&1u)&&card->focused&&m->width<m->height))){
@@ -588,6 +606,7 @@ static void card_sink(void *user,const RhRenderCard *card){
             solid(r,(RhCardRect){q.x+8,q.y+q.h-12,(q.w-16)*s->progress/100.f,4},2,1,alpha);
         }
     }
+    if(!card->view_all)card_depth(r,q,radius,alpha,(row->kind==RH_ROW_CONTINUE||row->kind==RH_ROW_UPCOMING)?2:1);
     if(card->focus>.01f&&g->focus_border&&!(r->ctx_open&&r->ctx_row==card->row&&r->ctx_col==card->col)){
         float pad=NV_ANEL_FOCO*.75f;
         RhCardRect outer={q.x-pad,q.y-pad,q.w+2*pad,q.h+2*pad};
@@ -1313,6 +1332,7 @@ static void context_draw(RhRuntime *r){
     solid(r,(RhCardRect){0,0,g->width,g->height},0,0,.10f*a);
     context_hit(r,(RhCardRect){0,0,g->width,g->height},-1);
     artwork(r,landscape?first(c->backdrop,c->poster):first(c->poster,c->backdrop),art,0,4,a,1,18);
+    card_depth(r,art,18,a,r->ctx_row>=0&&(r->active->rows[r->ctx_row].kind==RH_ROW_CONTINUE||r->active->rows[r->ctx_row].kind==RH_ROW_UPCOMING)?2:1);
     context_hit(r,art,-2);
     context_glass(r,q,RH_CTX_RADIUS,a);context_hit(r,q,-2);
     for(int i=0;i<n;i++){

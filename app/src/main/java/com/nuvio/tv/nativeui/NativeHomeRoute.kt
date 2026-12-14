@@ -223,11 +223,13 @@ internal fun NativeHomeRoute(
         }
         val latestProjection by rememberUpdatedState(projection to extras.copy(resume=returnNotice?.takeIf { it.profile==profile },resumeProgress=returnProgress?.takeIf { p -> returnNotice?.let { n -> n.profile==profile&&p.contentId==n.id&&p.contentType.equals(n.type,true)&&p.lastWatched>=n.started-5000&&p.lastWatched<=n.returned+120000 }==true }))
         // Expansion is owned exclusively by the expansion preference; trailer autoplay is never a prerequisite.
+        val depth=com.nuvio.tv.ui.components.LocalCardDepthStyle.current
+        val depthMask=(if(depth.isEnabledFor(com.nuvio.tv.domain.model.CardDepthSurface.POSTERS))1 else 0) or (if(depth.isEnabledFor(com.nuvio.tv.domain.model.CardDepthSurface.CONTINUE_WATCHING))2 else 0)
         val configuration=remember(uiState.posterLabelsEnabled,uiState.heroSectionEnabled,uiState.modernLandscapePostersEnabled,
-            uiState.focusedPosterBackdropExpandEnabled,instantFocus,presentation){
+            uiState.focusedPosterBackdropExpandEnabled,instantFocus,presentation,depth){
             NativeEngineConfig(landscape=uiState.modernLandscapePostersEnabled,labels=uiState.posterLabelsEnabled,hero=uiState.heroSectionEnabled,
                 expand=uiState.focusedPosterBackdropExpandEnabled,instant=instantFocus,
-                focusBorder=true,presentation=presentation)
+                focusBorder=true,presentation=presentation,depthMask=depthMask,depthEdge=depth.edgeStrength,depthSheen=depth.sheenStrength,depthCoverage=depth.edgeCoverage)
         }
         val clockFlags=(if(playerSettings.streamAutoPlayMode==StreamAutoPlayMode.MANUAL)1 else 0) or
             (if(uiState.focusedPosterBackdropTrailerEnabled)2 else 0) or (if(instantFocus)4 else 0) or

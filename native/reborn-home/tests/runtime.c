@@ -187,6 +187,12 @@ int main(int argc,char **argv){
     assert(rh_runtime_key(r,RH_NAV_UP,1,0,0)==RH_HOME_MOVED);
     assert(rh_runtime_activate(r,0)&&last.kind==RH_ACTION_TITLE_LIBRARY&&last.col==1);
     assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
+    /* Enable both profile depth surfaces and render a lifted poster. */
+    rh_runtime_depth(r,3,75,50,20);
+    assert(rh_runtime_activate(r,1));
+    assert(rh_runtime_frame(r,320,180,25200,.016f,&frame)&&frame.draws>0);
+    assert(rh_runtime_key(r,RH_NAV_BACK,1,0,0)==RH_HOME_MOVED);
+    rh_runtime_depth(r,0,0,0,0);
     /* Same renderer on a host page: preserve its framebuffer and emit route commands. */
     GLuint backdrop;glGenTextures(1,&backdrop);glBindTexture(GL_TEXTURE_2D,backdrop);
     unsigned char blue[4]={12,48,210,255};glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,blue);

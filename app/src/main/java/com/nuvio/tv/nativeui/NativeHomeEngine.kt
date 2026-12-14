@@ -18,13 +18,19 @@ internal class NativeHomeEngine(
         System.loadLibrary("reborn_home")
         handle = nativeCreate(config.values(), config.flags)
         check(handle != 0L) { "Native Home initialization failed" }
+        nativeDepth(handle,config.depthMask,config.depthEdge,config.depthSheen,config.depthCoverage)
     }
     private fun live(): Long {
         check(Thread.currentThread() === owner) { "Native Home thread ownership violation" }
         check(handle != 0L) { "Native Home is closed" }
         return handle
     }
-    fun configure(config: NativeEngineConfig) = nativeConfigure(live(), config.values(), config.flags)
+    fun configure(config: NativeEngineConfig):Boolean {
+        val h=live();val ok=nativeConfigure(h,config.values(),config.flags)
+        if(ok)nativeDepth(h,config.depthMask,config.depthEdge,config.depthSheen,config.depthCoverage)
+        return ok
+    }
+    private external fun nativeDepth(handle:Long,mask:Int,edge:Int,sheen:Int,coverage:Int)
     fun attach(fonts: Array<String?>, gpuBytes: Long, cpuBytes: Long): Boolean {
         require(fonts.size == 6)
         return nativeAttach(live(), fonts, gpuBytes, cpuBytes)
@@ -98,7 +104,8 @@ internal data class NativeEngineConfig(
     val landscape: Boolean = false, val labels: Boolean = true,
     val focusBorder: Boolean = false, val hero: Boolean = true,
     val mobile: Boolean = false, val expand: Boolean = false,
-    val instant: Boolean = false, val reduced: Boolean = false, val presentation:Int=13
+    val instant: Boolean = false, val reduced: Boolean = false, val presentation:Int=13,
+    val depthMask:Int=0,val depthEdge:Int=0,val depthSheen:Int=0,val depthCoverage:Int=0
 ) {
     fun values() = floatArrayOf(width,height,left,right,posterScale,titleGap,rowGap,anchor)
     val flags: Int get() = listOf(landscape,labels,focusBorder,hero,mobile,expand,instant,reduced)

@@ -704,6 +704,10 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    m *= smoothstep(0.0, 0.01, ta) * smoothstep(-uPar.y, -uPar.y - 0.01, ta);\n"
   "    if (m <= 0.002) discard;\n"
   "  }\n"
+  "  if (uFoco < 0.0) {\n"
+  "    float middle = 0.33 + 0.67 * uBorda;\n"
+  "    m *= vUv.y < 0.5 ? mix(1.0,middle,vUv.y*2.0) : mix(middle,uBorda,(vUv.y-0.5)*2.0);\n"
+  "  }\n"
   "  gl_FragColor = vec4(uCor.rgb, uCor.a * m);\n"
   "}\n",
 
@@ -895,7 +899,8 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // base. Com uPar.y = 0 a conta e a de sempre, o realce do topo.
   "  float yy = uPar.y > 0.0 ? 1.0 - vUv.y : vUv.y;\n"
   "  float t = 1.0 - smoothstep(uPar.y, max(uPar.x, uPar.y + 0.001), yy);\n"
-  "  gl_FragColor = nv_dither(uCor.rgb, uCor.a * t * t * m);\n"
+  "  float strength = uFoco < 0.0 ? max(0.0,1.0-vUv.y/max(uPar.x,0.001)) : t*t;\n"
+  "  gl_FragColor = nv_dither(uCor.rgb, uCor.a * strength * m);\n"
   "}\n",
 
   // GFX_ARTE — a textura intacta, recortada pelos cantos. Ver a nota em gfx.h.
