@@ -299,7 +299,7 @@ internal class NativeHomeSurface(
             b.source.setOnFrameAvailableListener(null)
             b.source.release()
             if(valid)GLES20.glDeleteTextures(1,intArrayOf(b.texture),0)
-            main.post { trailerController.detach(b.surface);b.surface.release() }
+            main.post { trailerController?.detach(b.surface);b.surface.release() }
         }
         private fun updateVideo(){
             val b=video?:return;val request=videoRequest?:return
